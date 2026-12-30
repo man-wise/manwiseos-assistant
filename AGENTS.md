@@ -27,7 +27,7 @@ This assistant has full access to a real machine. When you add or change a tool:
 - Risky actions (delete, format, install, reboot, network or user changes) must ask the user first.
 - Every tool call must be written to the audit log.
 - Tools must stop when a person has taken control through the UI.
-- Never hard-code secrets or API keys. They come from the config file or the environment.
+- Never hard-code secrets or API keys. The user enters their own key; it is never stored in the config file, sent to the LLM, or logged.
 
 ## Commits
 

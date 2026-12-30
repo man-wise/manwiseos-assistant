@@ -4,8 +4,10 @@
 //! (see `provider`), and API keys are never stored here.
 
 mod provider;
+mod secrets;
 
 pub use provider::{ApiKind, Provider};
+pub use secrets::{SECRETS_FILE_NAME, Secrets, SecretsError};
 
 use serde::Deserialize;
 use std::collections::HashMap;

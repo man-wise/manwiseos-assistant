@@ -3,10 +3,10 @@
 //! Their API addresses are fixed here, so users never type a URL.
 //! Users only enter their own API key; it is never stored in the config.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A built-in LLM provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     /// Local model through the llama.cpp server on this machine.

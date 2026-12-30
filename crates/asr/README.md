@@ -10,4 +10,9 @@ microphone -> arecord -> recording.wav -> whisper-cli -m <model> -> text
 - Each recording goes into a fresh private folder (permissions 700), removed afterwards.
 - Whisper's non-speech markers like `[BLANK_AUDIO]` are removed from the text.
 
-The programs and the model are set in the config (`[asr]`).
+Hands-free (`next_utterance`): raw audio from `arecord` goes through a simple loudness-based
+voice activity detector (`vad.rs`) that finds the start and the end of a sentence; the sentence
+is saved as a WAV and transcribed. `wake.rs` finds the wake word at the start of a sentence
+(one wrong letter allowed, e.g. "men wise") and recognizes a clear spoken "yes".
+
+The programs, the model and the wake word are set in the config (`[asr]`).

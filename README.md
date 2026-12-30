@@ -42,7 +42,16 @@ With `[asr] enabled = true`, press Enter on an empty line, speak, and press Ente
 The recording is turned into text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 (`whisper-cli`) and sent to the assistant. You need `whisper-cli` and a model, e.g.
 `ggml-base.en.bin` from huggingface.co/ggerganov/whisper.cpp; set `whisper` and `model`
-in the `[asr]` section of the config. Hands-free listening (wake word) comes later.
+in the `[asr]` section of the config.
+
+### Hands-free
+
+`manwise-assistant listen` needs no keyboard. Say the wake word first:
+"Hey Manwise, what time is it?" (or "Hey Manwise", wait for "Yes?", then speak).
+The end of your sentence is found automatically by a pause. Only speech that starts with the
+wake word is used; everything else is ignored. Risky actions are read out loud and need a clear
+spoken "yes". The microphone is closed while the assistant speaks, so it never hears itself.
+Needs `[asr]` (and `[tts]` for spoken answers); the wake word is `[asr] wake_word`.
 
 ### Memory
 
@@ -97,7 +106,7 @@ The key is saved in `secrets.toml` next to the config file (permissions `600`, i
 
 ## Status
 
-Milestone 6: talk to the assistant (push-to-talk) or type; it answers out loud, uses OS tools (with approval and an audit log) and remembers things. A wake word comes next.
+Milestone 7: hands-free voice control with a wake word, or typing and push-to-talk. The assistant answers out loud, uses OS tools (with approval and an audit log) and remembers things. The bootable OS image comes next.
 
 ## Contributing with AI
 

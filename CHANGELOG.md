@@ -21,3 +21,5 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `memory_forget` tools; saved memories are given to the model every turn.
 - Spoken answers with Piper (`tts` crate, `[tts]` config) and a `/mute` command.
 - Push-to-talk listening with arecord and whisper.cpp (`asr` crate, `[asr]` config).
+- Hands-free mode (`manwise-assistant listen`): wake word, automatic end of speech,
+  spoken approval for risky actions.

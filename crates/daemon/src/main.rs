@@ -6,9 +6,11 @@
 //!
 //! For now "start" runs a text chat. Later it will run the voice loop.
 
+mod agent;
 mod chat;
 
 use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
+use manwise_tools::AuditLog;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -73,7 +75,11 @@ fn start(args: &[String]) -> Result<(), String> {
     println!("Config: {}", config_path.display());
     println!("Default LLM provider: {}", config.llm.default.name());
 
-    chat::run(&config, &secrets)
+    let config_dir = config_path.parent().unwrap_or(Path::new("."));
+    let audit = AuditLog::new(&config.audit_log_path(config_dir));
+    println!("Audit log: {}", audit.path().display());
+
+    chat::run(&config, &secrets, &audit)
 }
 
 /// Asks the user for an API key (hidden while typing) and saves it.

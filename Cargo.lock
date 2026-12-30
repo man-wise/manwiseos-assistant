@@ -390,7 +390,9 @@ version = "0.1.0"
 dependencies = [
  "manwise-config",
  "manwise-llm",
+ "manwise-tools",
  "rpassword",
+ "serde_json",
 ]
 
 [[package]]

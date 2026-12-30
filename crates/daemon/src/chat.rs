@@ -1,13 +1,20 @@
 //! Text chat in the terminal. This is the "brain" without voice:
-//! the user types, the assistant answers. Voice will replace the typing later.
+//! the user types, the assistant answers and uses tools. Voice will replace
+//! the typing later.
 
+use crate::agent;
 use manwise_config::{Config, Provider, Secrets};
 use manwise_llm::{Conversation, LlmClient};
+use manwise_tools::AuditLog;
+use manwise_tools::terminal::printable;
 use std::io::{self, BufRead, Write};
 
 /// How the assistant should behave. Answers will be spoken later,
 /// so they must be short and plain (no Markdown, no lists).
 const SYSTEM_PROMPT: &str = "You are the manwiseOS assistant, the voice interface of this computer. \
+You can use tools to look at this computer and to do tasks on it. \
+Use them instead of guessing. If a program you need is missing, install it with apt. \
+The user is asked to approve every shell command, so just call the tool; do not ask for permission first. \
 Your answers will be read aloud, so keep them short and in plain spoken English: \
 no Markdown, no lists, no code blocks. If you do not know something, say so.";
 
@@ -15,7 +22,7 @@ const HELP: &str =
     "Commands: /use <provider> (local, claude, openai, gemini), /reset, /help, /quit";
 
 /// Runs the chat until the user types /quit or closes the input.
-pub fn run(config: &Config, secrets: &Secrets) -> Result<(), String> {
+pub fn run(config: &Config, secrets: &Secrets, audit: &AuditLog) -> Result<(), String> {
     // If the default provider cannot be used (e.g. no API key yet), fall back to
     // the local model so the user can still chat and fix it.
     let mut client = match make_client(config, secrets, config.llm.default) {
@@ -62,15 +69,31 @@ pub fn run(config: &Config, secrets: &Secrets) -> Result<(), String> {
             }
         }
 
-        conversation.add_user(line);
-        match conversation.send(&client, &[]) {
-            Ok(reply) => println!("{}", reply.text),
-            Err(err) => {
-                conversation.cancel_turn();
-                println!("[error] {err}");
-            }
+        match agent::run_turn(&mut conversation, &client, audit, line, &mut confirm) {
+            Ok(answer) => println!("{}", printable(&answer)),
+            Err(err) => println!("[error] {}", printable(&err)),
         }
     }
+}
+
+/// Asks the user to approve a risky action. Only "y" or "yes" counts as yes.
+fn confirm(description: &str) -> bool {
+    // "\x1b[0m" resets any text style left on the screen, so the question is visible.
+    print!("\x1b[0mAllow the assistant to {description}? [y/N] ");
+    if io::stdout().flush().is_err() {
+        return false;
+    }
+
+    let mut answer = String::new();
+    if io::stdin().lock().read_line(&mut answer).is_err() {
+        return false;
+    }
+    is_yes(&answer)
+}
+
+fn is_yes(answer: &str) -> bool {
+    let answer = answer.trim().to_lowercase();
+    answer == "y" || answer == "yes"
 }
 
 enum CommandResult {
@@ -100,7 +123,14 @@ fn run_command(
             Some(provider) => match make_client(config, secrets, provider) {
                 Ok(new_client) => {
                     *client = new_client;
-                    println!("Now using {} ({}).", provider.name(), client.model());
+                    // Tool call ids and formats differ between providers,
+                    // so start a fresh conversation.
+                    conversation.reset();
+                    println!(
+                        "Now using {} ({}). Conversation cleared.",
+                        provider.name(),
+                        client.model()
+                    );
                 }
                 Err(err) => println!("[error] {err}"),
             },
@@ -119,4 +149,19 @@ fn make_client(
 ) -> Result<LlmClient, String> {
     LlmClient::new(provider, config.llm.model(provider), secrets.key(provider))
         .map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_y_or_yes_is_yes() {
+        assert!(is_yes("y\n"));
+        assert!(is_yes(" YES "));
+        assert!(!is_yes(""));
+        assert!(!is_yes("n"));
+        assert!(!is_yes("sure"));
+        assert!(!is_yes("yes please"));
+    }
 }

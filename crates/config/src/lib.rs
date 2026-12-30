@@ -27,7 +27,29 @@ pub struct Config {
     pub tools: ToolsConfig,
     #[serde(default)]
     pub memory: MemoryConfig,
+    #[serde(default)]
+    pub tts: TtsConfig,
 }
+
+/// Settings for speaking the answers (text-to-speech with Piper).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TtsConfig {
+    /// Speak the answers out loud. Off unless the config turns it on.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The Piper program: a name found in PATH, or a full path. Default: "piper".
+    pub piper: Option<PathBuf>,
+    /// The voice model (.onnx). A relative path is relative to the config
+    /// file's folder. Default: /usr/share/manwise/voices/en_US-lessac-medium.onnx
+    pub voice: Option<PathBuf>,
+    /// The program that plays a WAV stream (called with -q): a name found in
+    /// PATH, or a full path. Default: "aplay".
+    pub player: Option<PathBuf>,
+}
+
+/// The voice used when the config does not say.
+pub const DEFAULT_VOICE: &str = "/usr/share/manwise/voices/en_US-lessac-medium.onnx";
 
 /// Settings for the long-term memory.
 #[derive(Debug, Default, Deserialize)]
@@ -62,6 +84,27 @@ impl Config {
     /// The memory folder, with a relative path resolved against `config_dir`.
     pub fn memory_dir(&self, config_dir: &Path) -> PathBuf {
         resolve(&self.memory.dir, config_dir, DEFAULT_MEMORY_DIR)
+    }
+
+    /// The voice model, with a relative path resolved against `config_dir`.
+    pub fn tts_voice(&self, config_dir: &Path) -> PathBuf {
+        resolve(&self.tts.voice, config_dir, DEFAULT_VOICE)
+    }
+
+    /// The Piper program (a name found in PATH, or a full path).
+    pub fn tts_piper(&self) -> PathBuf {
+        self.tts
+            .piper
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("piper"))
+    }
+
+    /// The audio player program (a name found in PATH, or a full path).
+    pub fn tts_player(&self) -> PathBuf {
+        self.tts
+            .player
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("aplay"))
     }
 }
 
@@ -212,6 +255,31 @@ mod tests {
         assert_eq!(
             config.memory_dir(Path::new("/etc/manwise")),
             PathBuf::from("/etc/manwise/memory")
+        );
+    }
+
+    #[test]
+    fn tts_is_off_by_default_with_sensible_defaults() {
+        let config = parse(VALID).unwrap();
+
+        assert!(!config.tts.enabled);
+        assert_eq!(config.tts_piper(), PathBuf::from("piper"));
+        assert_eq!(config.tts_player(), PathBuf::from("aplay"));
+        assert_eq!(
+            config.tts_voice(Path::new("/etc/manwise")),
+            PathBuf::from(DEFAULT_VOICE)
+        );
+    }
+
+    #[test]
+    fn tts_settings_are_read() {
+        let text = format!("{VALID}\n[tts]\nenabled = true\nvoice = \"voices/a.onnx\"");
+        let config = parse(&text).unwrap();
+
+        assert!(config.tts.enabled);
+        assert_eq!(
+            config.tts_voice(Path::new("/etc/manwise")),
+            PathBuf::from("/etc/manwise/voices/a.onnx")
         );
     }
 

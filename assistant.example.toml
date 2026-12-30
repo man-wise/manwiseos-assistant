@@ -22,3 +22,11 @@ audit_log = "audit.log"
 # Folder for long-term memories (MEMORY.md and notes).
 # A relative path is relative to this file's folder. Default: /var/lib/manwise/memory
 dir = "memory"
+
+[tts]
+# Speak the answers out loud with Piper. Off by default.
+enabled = false
+# piper and player: a program name (found in PATH) or a full path.
+# piper = "piper"   # the Piper program
+# voice = "/usr/share/manwise/voices/en_US-lessac-medium.onnx"
+# player = "aplay"  # plays the WAV stream (called with -q)

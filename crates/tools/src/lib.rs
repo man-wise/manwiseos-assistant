@@ -6,6 +6,7 @@
 
 mod audit;
 mod system;
+pub mod terminal;
 
 pub use audit::{AuditEntry, AuditLog, Decision};
 
@@ -162,16 +163,7 @@ impl std::error::Error for ToolError {}
 /// A text argument made safe to show in a terminal: control characters
 /// (carriage return, escape codes, new lines, ...) are written as escapes.
 fn visible_arg(arguments: &Value, name: &str) -> String {
-    let text = arguments[name].as_str().unwrap_or("");
-    let mut visible = String::new();
-    for c in text.chars() {
-        if c.is_control() {
-            visible.extend(c.escape_default());
-        } else {
-            visible.push(c);
-        }
-    }
-    visible
+    terminal::one_line(arguments[name].as_str().unwrap_or(""))
 }
 
 /// A text argument that must be present and not empty.
@@ -359,7 +351,7 @@ mod tests {
     fn hides_nothing_in_the_approval_text() {
         let text = Tool::RunShell.describe_call(&json!({"command": "rm -rf ~ #\rls\x1b[2K"}));
 
-        assert_eq!(text, "run the command: rm -rf ~ #\\rls\\u{1b}[2K");
+        assert_eq!(text, "run the command: rm -rf ~ #\\u{d}ls\\u{1b}[2K");
     }
 
     #[test]

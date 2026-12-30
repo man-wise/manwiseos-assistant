@@ -36,6 +36,17 @@ cargo run -- assistant.example.toml
 
 Without an argument, the config is read from `/etc/manwise/assistant.toml`.
 
+For now the assistant is a text chat in the terminal (voice comes later).
+Chat commands: `/use <provider>`, `/reset`, `/help`, `/quit`.
+
+### Local model
+
+The `local` provider talks to a llama.cpp server on `127.0.0.1:8080`:
+
+```bash
+llama-server -m <model.gguf> --host 127.0.0.1 --port 8080 --jinja
+```
+
 ### API keys
 
 Cloud providers (claude, openai, gemini) need your own API key:
@@ -48,7 +59,7 @@ The key is saved in `secrets.toml` next to the config file (permissions `600`, i
 
 ## Status
 
-Milestone 1: the program starts and loads its config. No voice or LLM yet.
+Milestone 2: text chat with a local or cloud LLM. No voice or OS tools yet.
 
 ## Contributing with AI
 

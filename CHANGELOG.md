@@ -12,3 +12,5 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Config file: default provider and optional model per provider.
 - Built-in providers with fixed API addresses: local (llama.cpp), Claude, OpenAI, Gemini.
 - `set-key` command: the user enters their own API key, stored in `secrets.toml` (permissions 600).
+- `llm` crate: chat with OpenAI-compatible APIs (llama.cpp, OpenAI, Gemini) and Claude.
+- Text chat in the terminal with conversation history and `/use`, `/reset`, `/quit` commands.

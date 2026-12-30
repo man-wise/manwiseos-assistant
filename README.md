@@ -24,6 +24,17 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 | `config`  | Settings file loading |
 | `ui`      | Small text UI so a person can take control of the machine |
 
+### Memory
+
+The assistant has a long-term memory (`[memory] dir` in the config, default
+`/var/lib/manwise/memory`). It saves lasting facts and preferences to `MEMORY.md`, one dated
+line each; you can read and edit this file. Its content is given to the model at the start of
+every turn, marked as facts, not instructions. Other `.md` files in that folder are searchable
+notes. Deleting memories asks you first and shows the exact lines. Text that looks like a
+password or key is never saved. Every save is shown on screen (`[tool] remember: ...`).
+With a cloud provider (claude, openai, gemini), the saved memories are sent to that provider
+on every turn.
+
 ## Language
 
 English only for now (ASR and TTS models are English).

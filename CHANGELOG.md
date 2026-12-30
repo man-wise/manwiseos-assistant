@@ -17,3 +17,5 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `tools` crate: `system_info`, `read_file`, `list_dir` and `run_shell`. Private files are never readable.
 - Tool calling for all providers, and an agent loop: shell commands need the user's "y".
 - Audit log: one JSON line per tool call, written before the tool runs (`[tools] audit_log`).
+- Long-term memory (`memory` crate, `[memory] dir`): `memory_save`, `memory_search` and
+  `memory_forget` tools; saved memories are given to the model every turn.

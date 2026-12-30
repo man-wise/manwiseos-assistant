@@ -10,6 +10,9 @@
   written, the tool does not run.
 - A person can take control at any time through the small UI (`crates/ui`).
   While a person has control, the assistant does not run any tools.
+- Long-term memory: lasting facts and preferences in `MEMORY.md` (plain Markdown, one dated
+  line each), given to the model every turn as data, not instructions. Secrets are never saved.
+  With a cloud provider, the memories are sent to it on every turn.
 - Spoken language: English only for now.
 
 ## Pipeline

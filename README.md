@@ -36,6 +36,14 @@ python3 -m venv ~/piper && ~/piper/bin/pip install piper-tts
 
 Then set `piper` and `voice` in the `[tts]` section of the config.
 
+### Listening (push-to-talk)
+
+With `[asr] enabled = true`, press Enter on an empty line, speak, and press Enter again.
+The recording is turned into text with [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+(`whisper-cli`) and sent to the assistant. You need `whisper-cli` and a model, e.g.
+`ggml-base.en.bin` from huggingface.co/ggerganov/whisper.cpp; set `whisper` and `model`
+in the `[asr]` section of the config. Hands-free listening (wake word) comes later.
+
 ### Memory
 
 The assistant has a long-term memory (`[memory] dir` in the config, default
@@ -89,7 +97,7 @@ The key is saved in `secrets.toml` next to the config file (permissions `600`, i
 
 ## Status
 
-Milestone 5: chat with a local or cloud LLM that uses OS tools (with approval and an audit log), remembers things, and speaks its answers. Speech input comes next.
+Milestone 6: talk to the assistant (push-to-talk) or type; it answers out loud, uses OS tools (with approval and an audit log) and remembers things. A wake word comes next.
 
 ## Contributing with AI
 

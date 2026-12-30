@@ -179,6 +179,13 @@ mod tests {
     }
 
     #[test]
+    fn example_config_is_valid() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assistant.example.toml");
+
+        assert!(load(Path::new(path)).is_ok());
+    }
+
+    #[test]
     fn reports_missing_file() {
         let result = load(Path::new("/no/such/file.toml"));
 

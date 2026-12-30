@@ -413,6 +413,7 @@ version = "0.1.0"
 name = "manwise-tools"
 version = "0.1.0"
 dependencies = [
+ "manwise-memory",
  "serde",
  "serde_json",
 ]

@@ -32,6 +32,11 @@ impl Conversation {
         }
     }
 
+    /// Changes the system instructions, e.g. to include fresh memories.
+    pub fn set_system_prompt(&mut self, system_prompt: &str) {
+        self.system_prompt = system_prompt.to_string();
+    }
+
     /// Starts a new turn with the user's text.
     pub fn add_user(&mut self, text: &str) {
         self.drop_old_messages();

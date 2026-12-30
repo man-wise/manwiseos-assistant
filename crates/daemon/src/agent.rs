@@ -9,7 +9,7 @@
 
 use manwise_llm::{Conversation, LlmClient, ToolCall, ToolSpec};
 use manwise_tools::terminal::printable;
-use manwise_tools::{AuditEntry, AuditLog, Decision, Risk, Tool};
+use manwise_tools::{AuditEntry, AuditLog, Decision, Memory, Risk, Tool};
 
 /// Most rounds of tool calls in one turn. Stops a model that loops forever.
 const MAX_TOOL_ROUNDS: usize = 10;
@@ -38,6 +38,7 @@ pub fn run_turn(
     conversation: &mut Conversation,
     client: &LlmClient,
     audit: &AuditLog,
+    memory: &Memory,
     text: &str,
     confirm: &mut dyn FnMut(&str) -> bool,
 ) -> Result<String, String> {
@@ -66,7 +67,7 @@ pub fn run_turn(
         // Every tool call needs a result, even a refused one:
         // the APIs reject a conversation with unanswered calls.
         for call in &reply.tool_calls {
-            let output = match handle_call(call, audit, confirm) {
+            let output = match handle_call(call, audit, memory, confirm) {
                 Ok(output) => output,
                 Err(err) => {
                     conversation.cancel_turn();
@@ -97,6 +98,7 @@ fn with_tools_note(error: String, tools_ran: bool) -> String {
 fn handle_call(
     call: &ToolCall,
     audit: &AuditLog,
+    memory: &Memory,
     confirm: &mut dyn FnMut(&str) -> bool,
 ) -> Result<String, String> {
     let Some(tool) = Tool::from_name(&call.name) else {
@@ -105,7 +107,7 @@ fn handle_call(
         return Ok(output);
     };
 
-    let description = tool.describe_call(&call.arguments);
+    let description = tool.describe_call(&call.arguments, memory);
     let decision = match tool.risk() {
         Risk::Safe => Decision::Auto,
         Risk::AskFirst if confirm(&description) => Decision::Approved,
@@ -121,7 +123,7 @@ fn handle_call(
     record(audit, call, decision, "started", false)?;
     println!("[tool] {description}");
 
-    let output = match tool.execute(&call.arguments) {
+    let output = match tool.execute(&call.arguments, memory) {
         Ok(output) => {
             record(audit, call, decision, "ok", true)?;
             output
@@ -174,6 +176,11 @@ mod tests {
         (dir, log)
     }
 
+    /// A memory in a folder that is never created (these tests do not use it).
+    fn no_memory() -> Memory {
+        Memory::new(std::path::Path::new("/nonexistent/manwise-memory"))
+    }
+
     fn audit_lines(log: &AuditLog) -> Vec<Value> {
         fs::read_to_string(log.path())
             .unwrap()
@@ -199,6 +206,7 @@ mod tests {
         let output = handle_call(
             &call("run_shell", json!({"command": command})),
             &log,
+            &no_memory(),
             &mut |_| false,
         );
 
@@ -218,6 +226,7 @@ mod tests {
         let output = handle_call(
             &call("run_shell", json!({"command": "echo hi"})),
             &log,
+            &no_memory(),
             &mut |text| {
                 asked = text.to_string();
                 true
@@ -237,9 +246,12 @@ mod tests {
     fn safe_tool_runs_without_asking() {
         let (dir, log) = temp_audit("safe");
 
-        let output = handle_call(&call("system_info", json!({})), &log, &mut |_| {
-            panic!("must not ask for a safe tool")
-        });
+        let output = handle_call(
+            &call("system_info", json!({})),
+            &log,
+            &no_memory(),
+            &mut |_| panic!("must not ask for a safe tool"),
+        );
 
         assert!(output.unwrap().contains("Memory"));
         assert_eq!(audit_lines(&log)[0]["decision"], "auto");
@@ -250,7 +262,12 @@ mod tests {
     fn unknown_tool_is_reported_to_the_model() {
         let (dir, log) = temp_audit("unknown");
 
-        let output = handle_call(&call("format_disk", json!({})), &log, &mut |_| true);
+        let output = handle_call(
+            &call("format_disk", json!({})),
+            &log,
+            &no_memory(),
+            &mut |_| true,
+        );
 
         assert!(output.unwrap().contains("unknown tool"));
         fs::remove_dir_all(&dir).unwrap();
@@ -266,6 +283,7 @@ mod tests {
         let output = handle_call(
             &call("run_shell", json!({"command": command})),
             &log,
+            &no_memory(),
             &mut |_| true,
         );
 

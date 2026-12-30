@@ -10,7 +10,7 @@ mod agent;
 mod chat;
 
 use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
-use manwise_tools::AuditLog;
+use manwise_tools::{AuditLog, Memory};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -78,8 +78,10 @@ fn start(args: &[String]) -> Result<(), String> {
     let config_dir = config_path.parent().unwrap_or(Path::new("."));
     let audit = AuditLog::new(&config.audit_log_path(config_dir));
     println!("Audit log: {}", audit.path().display());
+    let memory = Memory::new(&config.memory_dir(config_dir));
+    println!("Memory: {}", memory.dir().display());
 
-    chat::run(&config, &secrets, &audit)
+    chat::run(&config, &secrets, &audit, &memory)
 }
 
 /// Asks the user for an API key (hidden while typing) and saves it.

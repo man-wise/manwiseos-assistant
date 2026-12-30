@@ -4,7 +4,10 @@
 //! assistant only waits for one reply at a time.
 
 mod anthropic;
+mod conversation;
 mod openai;
+
+pub use conversation::Conversation;
 
 use manwise_config::{ApiKind, Provider};
 use serde::Serialize;
@@ -62,6 +65,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct LlmClient {
     http: ureq::Agent,
     provider: Provider,
+    /// Always the provider's built-in address, except in tests.
+    base_url: String,
     model: String,
     api_key: Option<String>,
 }
@@ -87,9 +92,17 @@ impl LlmClient {
         Ok(LlmClient {
             http,
             provider,
+            base_url: provider.base_url().to_string(),
             model: model.to_string(),
             api_key: api_key.map(|key| key.to_string()),
         })
+    }
+
+    /// Points the client at another address. Only for tests.
+    #[cfg(test)]
+    pub(crate) fn with_base_url(mut self, base_url: &str) -> LlmClient {
+        self.base_url = base_url.to_string();
+        self
     }
 
     pub fn provider(&self) -> Provider {
@@ -104,7 +117,7 @@ impl LlmClient {
     pub fn chat(&self, messages: &[Message]) -> Result<String, LlmError> {
         match self.provider.api_kind() {
             ApiKind::OpenAi => {
-                let url = format!("{}/chat/completions", self.provider.base_url());
+                let url = format!("{}/chat/completions", self.base_url);
                 let body = openai::request_body(&self.model, messages);
                 let mut request = self.http.post(&url);
                 if let Some(key) = &self.api_key {
@@ -114,7 +127,7 @@ impl LlmClient {
                 openai::reply_text(&reply)
             }
             ApiKind::Anthropic => {
-                let url = format!("{}/v1/messages", self.provider.base_url());
+                let url = format!("{}/v1/messages", self.base_url);
                 let body = anthropic::request_body(&self.model, messages);
                 let mut request = self
                     .http

@@ -13,7 +13,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// All assistant settings.
 ///
@@ -23,6 +23,31 @@ use std::path::Path;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub llm: LlmConfig,
+    #[serde(default)]
+    pub tools: ToolsConfig,
+}
+
+/// Settings for the OS tools.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolsConfig {
+    /// Where every tool call is logged. A relative path is relative to the
+    /// config file's folder. Default: /var/log/manwise/audit.log
+    pub audit_log: Option<PathBuf>,
+}
+
+/// Where the audit log goes when the config does not say.
+pub const DEFAULT_AUDIT_LOG: &str = "/var/log/manwise/audit.log";
+
+impl Config {
+    /// The audit log path, with a relative path resolved against `config_dir`.
+    pub fn audit_log_path(&self, config_dir: &Path) -> PathBuf {
+        match &self.tools.audit_log {
+            Some(path) if path.is_relative() => config_dir.join(path),
+            Some(path) => path.clone(),
+            None => PathBuf::from(DEFAULT_AUDIT_LOG),
+        }
+    }
 }
 
 /// Language model settings.
@@ -132,6 +157,22 @@ mod tests {
         let text = VALID.replace(r#"claude = "claude-opus-5-5""#, r#"claud = "x""#);
 
         assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));
+    }
+
+    #[test]
+    fn audit_log_path_defaults_and_resolves() {
+        let config = parse(VALID).unwrap();
+        assert_eq!(
+            config.audit_log_path(Path::new("/etc/manwise")),
+            PathBuf::from(DEFAULT_AUDIT_LOG)
+        );
+
+        let text = format!("{VALID}\n[tools]\naudit_log = \"audit.log\"");
+        let config = parse(&text).unwrap();
+        assert_eq!(
+            config.audit_log_path(Path::new("/etc/manwise")),
+            PathBuf::from("/etc/manwise/audit.log")
+        );
     }
 
     #[test]

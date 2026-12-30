@@ -25,7 +25,21 @@ pub struct Config {
     pub llm: LlmConfig,
     #[serde(default)]
     pub tools: ToolsConfig,
+    #[serde(default)]
+    pub memory: MemoryConfig,
 }
+
+/// Settings for the long-term memory.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemoryConfig {
+    /// Folder holding MEMORY.md and notes. A relative path is relative to the
+    /// config file's folder. Default: /var/lib/manwise/memory
+    pub dir: Option<PathBuf>,
+}
+
+/// Where memories are kept when the config does not say.
+pub const DEFAULT_MEMORY_DIR: &str = "/var/lib/manwise/memory";
 
 /// Settings for the OS tools.
 #[derive(Debug, Default, Deserialize)]
@@ -42,11 +56,21 @@ pub const DEFAULT_AUDIT_LOG: &str = "/var/log/manwise/audit.log";
 impl Config {
     /// The audit log path, with a relative path resolved against `config_dir`.
     pub fn audit_log_path(&self, config_dir: &Path) -> PathBuf {
-        match &self.tools.audit_log {
-            Some(path) if path.is_relative() => config_dir.join(path),
-            Some(path) => path.clone(),
-            None => PathBuf::from(DEFAULT_AUDIT_LOG),
-        }
+        resolve(&self.tools.audit_log, config_dir, DEFAULT_AUDIT_LOG)
+    }
+
+    /// The memory folder, with a relative path resolved against `config_dir`.
+    pub fn memory_dir(&self, config_dir: &Path) -> PathBuf {
+        resolve(&self.memory.dir, config_dir, DEFAULT_MEMORY_DIR)
+    }
+}
+
+/// A configured path (relative ones are relative to `config_dir`), or the default.
+fn resolve(path: &Option<PathBuf>, config_dir: &Path, default: &str) -> PathBuf {
+    match path {
+        Some(path) if path.is_relative() => config_dir.join(path),
+        Some(path) => path.clone(),
+        None => PathBuf::from(default),
     }
 }
 
@@ -172,6 +196,22 @@ mod tests {
         assert_eq!(
             config.audit_log_path(Path::new("/etc/manwise")),
             PathBuf::from("/etc/manwise/audit.log")
+        );
+    }
+
+    #[test]
+    fn memory_dir_defaults_and_resolves() {
+        let config = parse(VALID).unwrap();
+        assert_eq!(
+            config.memory_dir(Path::new("/etc/manwise")),
+            PathBuf::from(DEFAULT_MEMORY_DIR)
+        );
+
+        let text = format!("{VALID}\n[memory]\ndir = \"memory\"");
+        let config = parse(&text).unwrap();
+        assert_eq!(
+            config.memory_dir(Path::new("/etc/manwise")),
+            PathBuf::from("/etc/manwise/memory")
         );
     }
 

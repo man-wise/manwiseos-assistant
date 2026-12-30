@@ -17,3 +17,8 @@ default = "local"
 # Every tool call is written here (one JSON line each).
 # A relative path is relative to this file's folder. Default: /var/log/manwise/audit.log
 audit_log = "audit.log"
+
+[memory]
+# Folder for long-term memories (MEMORY.md and notes).
+# A relative path is relative to this file's folder. Default: /var/lib/manwise/memory
+dir = "memory"

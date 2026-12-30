@@ -5,57 +5,16 @@
 
 mod anthropic;
 mod conversation;
+mod message;
 mod openai;
 
 pub use conversation::Conversation;
+pub use message::{Message, Reply, Role, ToolCall, ToolSpec};
 
 use manwise_config::{ApiKind, Provider};
-use serde::Serialize;
 use serde_json::Value;
 use std::fmt;
 use std::time::Duration;
-
-/// Who wrote a chat message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    /// Instructions for the model (how to behave).
-    System,
-    /// The person talking to the assistant.
-    User,
-    /// The model's own earlier replies.
-    Assistant,
-}
-
-/// One message in a conversation.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Message {
-    pub role: Role,
-    pub content: String,
-}
-
-impl Message {
-    pub fn system(content: &str) -> Message {
-        Message {
-            role: Role::System,
-            content: content.to_string(),
-        }
-    }
-
-    pub fn user(content: &str) -> Message {
-        Message {
-            role: Role::User,
-            content: content.to_string(),
-        }
-    }
-
-    pub fn assistant(content: &str) -> Message {
-        Message {
-            role: Role::Assistant,
-            content: content.to_string(),
-        }
-    }
-}
 
 /// How long to wait for a reply before giving up.
 /// Local models on a CPU can be slow, so this is generous.
@@ -113,22 +72,23 @@ impl LlmClient {
         &self.model
     }
 
-    /// Sends the conversation and returns the model's reply text.
-    pub fn chat(&self, messages: &[Message]) -> Result<String, LlmError> {
+    /// Sends the conversation and returns the model's reply.
+    /// `tools` lists the tools the model may ask to run (can be empty).
+    pub fn chat(&self, messages: &[Message], tools: &[ToolSpec]) -> Result<Reply, LlmError> {
         match self.provider.api_kind() {
             ApiKind::OpenAi => {
                 let url = format!("{}/chat/completions", self.base_url);
-                let body = openai::request_body(&self.model, messages);
+                let body = openai::request_body(&self.model, messages, tools);
                 let mut request = self.http.post(&url);
                 if let Some(key) = &self.api_key {
                     request = request.header("Authorization", format!("Bearer {key}"));
                 }
                 let reply = send(request, &body)?;
-                openai::reply_text(&reply)
+                openai::parse_reply(&reply)
             }
             ApiKind::Anthropic => {
                 let url = format!("{}/v1/messages", self.base_url);
-                let body = anthropic::request_body(&self.model, messages);
+                let body = anthropic::request_body(&self.model, messages, tools);
                 let mut request = self
                     .http
                     .post(&url)
@@ -137,7 +97,7 @@ impl LlmClient {
                     request = request.header("x-api-key", key);
                 }
                 let reply = send(request, &body)?;
-                anthropic::reply_text(&reply)
+                anthropic::parse_reply(&reply)
             }
         }
     }
@@ -261,9 +221,33 @@ mod tests {
             Message::user("What color is the sky on a clear day?"),
         ];
 
-        let reply = client.chat(&messages).unwrap();
+        let reply = client.chat(&messages, &[]).unwrap();
 
-        println!("reply: {reply}");
-        assert!(!reply.is_empty());
+        println!("reply: {}", reply.text);
+        assert!(!reply.text.is_empty());
+    }
+
+    /// Needs a llama.cpp server on 127.0.0.1:8080 with a tool-capable model.
+    #[test]
+    #[ignore]
+    fn live_local_tool_call() {
+        let client = LlmClient::new(Provider::Local, "local", None).unwrap();
+        let tools = [ToolSpec {
+            name: "system_info".to_string(),
+            description: "Get facts about this computer, like memory and uptime.".to_string(),
+            parameters: serde_json::json!({"type": "object", "properties": {}}),
+        }];
+        let mut conversation = Conversation::new("Use tools when they help.");
+        conversation.add_user("How much memory does this computer have?");
+
+        let reply = conversation.send(&client, &tools).unwrap();
+        println!("first reply: {reply:?}");
+        assert_eq!(reply.tool_calls[0].name, "system_info");
+
+        let output = "Memory: 18.0 GB available of 31.0 GB";
+        conversation.add_tool_result(&reply.tool_calls[0].id, output);
+        let reply = conversation.send(&client, &tools).unwrap();
+        println!("final reply: {}", reply.text);
+        assert!(reply.text.contains("31"));
     }
 }

@@ -5,10 +5,12 @@
 //! Risky tools must be approved by the user before they run (see `Risk`).
 
 mod audit;
+mod memory_tools;
 mod system;
 pub mod terminal;
 
 pub use audit::{AuditEntry, AuditLog, Decision};
+pub use manwise_memory::Memory;
 
 use serde_json::{Value, json};
 use std::fmt;
@@ -46,14 +48,20 @@ pub enum Tool {
     ReadFile,
     ListDir,
     RunShell,
+    MemorySave,
+    MemorySearch,
+    MemoryForget,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 4] = [
+    pub const ALL: [Tool; 7] = [
         Tool::SystemInfo,
         Tool::ReadFile,
         Tool::ListDir,
         Tool::RunShell,
+        Tool::MemorySave,
+        Tool::MemorySearch,
+        Tool::MemoryForget,
     ];
 
     /// The name the model uses to call the tool.
@@ -63,6 +71,9 @@ impl Tool {
             Tool::ReadFile => "read_file",
             Tool::ListDir => "list_dir",
             Tool::RunShell => "run_shell",
+            Tool::MemorySave => "memory_save",
+            Tool::MemorySearch => "memory_search",
+            Tool::MemoryForget => "memory_forget",
         }
     }
 
@@ -82,6 +93,19 @@ impl Tool {
                 "Run a shell command on this computer (Debian Linux) and get its output. \
                  Use it to install packages with apt, change settings, or anything the other tools cannot do. \
                  The user is asked to approve every command."
+            }
+            Tool::MemorySave => {
+                "Remember a lasting fact or preference for future conversations, \
+                 e.g. the user's name, how they like answers, or what you installed. \
+                 Save one fact per call, as a full sentence that is clear on its own, \
+                 e.g. \"The user's name is Ali.\" Never save passwords or keys."
+            }
+            Tool::MemorySearch => {
+                "Search your saved memories and notes for something from earlier."
+            }
+            Tool::MemoryForget => {
+                "Delete saved memories that contain the given text, e.g. when the user asks you to forget something \
+                 or a memory is wrong. The user is asked to approve."
             }
         }
     }
@@ -105,14 +129,35 @@ impl Tool {
                 "properties": {"command": {"type": "string", "description": "The shell command to run"}},
                 "required": ["command"]
             }),
+            Tool::MemorySave => json!({
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "The fact to remember, one sentence"}},
+                "required": ["text"]
+            }),
+            Tool::MemorySearch => json!({
+                "type": "object",
+                "properties": {"query": {"type": "string", "description": "Words to search for"}},
+                "required": ["query"]
+            }),
+            Tool::MemoryForget => json!({
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "Text the memories to delete contain"}},
+                "required": ["text"]
+            }),
         }
     }
 
     pub fn risk(self) -> Risk {
         match self {
-            Tool::SystemInfo | Tool::ReadFile | Tool::ListDir => Risk::Safe,
+            Tool::SystemInfo
+            | Tool::ReadFile
+            | Tool::ListDir
+            | Tool::MemorySave
+            | Tool::MemorySearch => Risk::Safe,
             // A shell command can do anything, so every one is approved by the user.
             Tool::RunShell => Risk::AskFirst,
+            // Deleting memories cannot be undone, so the user sees the exact lines first.
+            Tool::MemoryForget => Risk::AskFirst,
         }
     }
 
@@ -120,22 +165,32 @@ impl Tool {
     ///
     /// Control characters are shown as escapes (e.g. `\r`), so a command
     /// cannot hide part of itself in the terminal when the user approves it.
-    pub fn describe_call(self, arguments: &Value) -> String {
+    pub fn describe_call(self, arguments: &Value, memory: &Memory) -> String {
         match self {
             Tool::SystemInfo => "read system information".to_string(),
             Tool::ReadFile => format!("read the file {}", visible_arg(arguments, "path")),
             Tool::ListDir => format!("list the folder {}", visible_arg(arguments, "path")),
             Tool::RunShell => format!("run the command: {}", visible_arg(arguments, "command")),
+            Tool::MemorySave => format!("remember: {}", visible_arg(arguments, "text")),
+            Tool::MemorySearch => {
+                format!("search memories for: {}", visible_arg(arguments, "query"))
+            }
+            Tool::MemoryForget => {
+                memory_tools::describe_forget(memory, arguments["text"].as_str().unwrap_or(""))
+            }
         }
     }
 
     /// Runs the tool and returns its output for the model.
-    pub fn execute(self, arguments: &Value) -> Result<String, ToolError> {
+    pub fn execute(self, arguments: &Value, memory: &Memory) -> Result<String, ToolError> {
         let output = match self {
             Tool::SystemInfo => system::info(),
             Tool::ReadFile => read_file(required_arg(arguments, "path")?)?,
             Tool::ListDir => list_dir(required_arg(arguments, "path")?)?,
             Tool::RunShell => run_shell(required_arg(arguments, "command")?)?,
+            Tool::MemorySave => memory_tools::save(memory, required_arg(arguments, "text")?)?,
+            Tool::MemorySearch => memory_tools::search(memory, required_arg(arguments, "query")?)?,
+            Tool::MemoryForget => memory_tools::forget(memory, required_arg(arguments, "text")?)?,
         };
         Ok(truncate(&output, MAX_OUTPUT_CHARS))
     }
@@ -295,6 +350,19 @@ fn truncate(text: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
+    /// A memory in a folder that is never created (for tools that do not use it).
+    fn no_memory() -> Memory {
+        Memory::new(Path::new("/nonexistent/manwise-memory"))
+    }
+
+    /// A fresh, empty memory folder for one test.
+    fn temp_memory(name: &str) -> Memory {
+        let dir =
+            std::env::temp_dir().join(format!("manwise-test-tm-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        Memory::new(&dir)
+    }
+
     #[test]
     fn names_round_trip() {
         for tool in Tool::ALL {
@@ -310,21 +378,23 @@ mod tests {
 
     #[test]
     fn missing_argument_is_an_error() {
-        let result = Tool::ReadFile.execute(&json!({}));
+        let result = Tool::ReadFile.execute(&json!({}), &no_memory());
 
         assert_eq!(result, Err(ToolError::MissingArgument("path")));
     }
 
     #[test]
     fn reads_a_file() {
-        let output = Tool::ReadFile.execute(&json!({"path": "/proc/version"}));
+        let output = Tool::ReadFile.execute(&json!({"path": "/proc/version"}), &no_memory());
 
         assert!(output.unwrap().contains("Linux"));
     }
 
     #[test]
     fn lists_a_folder_with_slash_for_subfolders() {
-        let output = Tool::ListDir.execute(&json!({"path": "/"})).unwrap();
+        let output = Tool::ListDir
+            .execute(&json!({"path": "/"}), &no_memory())
+            .unwrap();
 
         assert!(output.lines().any(|line| line == "etc/"));
     }
@@ -332,7 +402,10 @@ mod tests {
     #[test]
     fn runs_a_shell_command() {
         let output = Tool::RunShell
-            .execute(&json!({"command": "echo hello; echo oops >&2; exit 3"}))
+            .execute(
+                &json!({"command": "echo hello; echo oops >&2; exit 3"}),
+                &no_memory(),
+            )
             .unwrap();
 
         assert!(output.contains("exit code: 3"));
@@ -342,14 +415,16 @@ mod tests {
 
     #[test]
     fn describes_a_shell_call() {
-        let text = Tool::RunShell.describe_call(&json!({"command": "apt install vim"}));
+        let text =
+            Tool::RunShell.describe_call(&json!({"command": "apt install vim"}), &no_memory());
 
         assert_eq!(text, "run the command: apt install vim");
     }
 
     #[test]
     fn hides_nothing_in_the_approval_text() {
-        let text = Tool::RunShell.describe_call(&json!({"command": "rm -rf ~ #\rls\x1b[2K"}));
+        let text = Tool::RunShell
+            .describe_call(&json!({"command": "rm -rf ~ #\rls\x1b[2K"}), &no_memory());
 
         assert_eq!(text, "run the command: rm -rf ~ #\\u{d}ls\\u{1b}[2K");
     }
@@ -362,8 +437,9 @@ mod tests {
         fs::write(dir.join("secrets.toml"), "claude = \"sk-secret\"").unwrap();
         std::os::unix::fs::symlink(dir.join("secrets.toml"), dir.join("notes.txt")).unwrap();
 
-        let direct = Tool::ReadFile.execute(&json!({"path": dir.join("secrets.toml")}));
-        let linked = Tool::ReadFile.execute(&json!({"path": dir.join("notes.txt")}));
+        let direct =
+            Tool::ReadFile.execute(&json!({"path": dir.join("secrets.toml")}), &no_memory());
+        let linked = Tool::ReadFile.execute(&json!({"path": dir.join("notes.txt")}), &no_memory());
 
         assert!(direct.is_err());
         assert!(linked.is_err());
@@ -381,14 +457,38 @@ mod tests {
     fn refuses_devices_and_relative_paths() {
         assert!(
             Tool::ReadFile
-                .execute(&json!({"path": "/dev/zero"}))
+                .execute(&json!({"path": "/dev/zero"}), &no_memory())
                 .is_err()
         );
         assert!(
             Tool::ReadFile
-                .execute(&json!({"path": "etc/hostname"}))
+                .execute(&json!({"path": "etc/hostname"}), &no_memory())
                 .is_err()
         );
+    }
+
+    #[test]
+    fn memory_tools_save_search_and_forget() {
+        let memory = temp_memory("roundtrip");
+
+        let saved = Tool::MemorySave.execute(&json!({"text": "The user likes jazz"}), &memory);
+        let found = Tool::MemorySearch.execute(&json!({"query": "jazz"}), &memory);
+        let asked = Tool::MemoryForget.describe_call(&json!({"text": "jazz"}), &memory);
+        let forgot = Tool::MemoryForget.execute(&json!({"text": "jazz"}), &memory);
+        let after = Tool::MemorySearch.execute(&json!({"query": "jazz"}), &memory);
+
+        assert!(saved.unwrap().contains("The user likes jazz"));
+        assert!(found.unwrap().contains("likes jazz"));
+        assert!(asked.contains("forget these memories") && asked.contains("likes jazz"));
+        assert!(forgot.unwrap().starts_with("Forgot:"));
+        assert_eq!(after.unwrap(), "No matching memories.");
+        fs::remove_dir_all(memory.dir()).unwrap();
+    }
+
+    #[test]
+    fn forgetting_needs_approval() {
+        assert_eq!(Tool::MemoryForget.risk(), Risk::AskFirst);
+        assert_eq!(Tool::MemorySave.risk(), Risk::Safe);
     }
 
     #[test]

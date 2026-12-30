@@ -20,6 +20,7 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 | `llm`     | Talks to the local model (llama.cpp) or a cloud model (hybrid) |
 | `tts`     | Text-to-speech (Piper) |
 | `tools`   | OS actions the AI can call: shell, files, services, network, power |
+| `memory`  | Long-term memory: facts and preferences kept between conversations |
 | `config`  | Settings file loading |
 | `ui`      | Small text UI so a person can take control of the machine |
 

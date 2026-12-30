@@ -406,6 +406,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "manwise-memory"
+version = "0.1.0"
+
+[[package]]
 name = "manwise-tools"
 version = "0.1.0"
 dependencies = [

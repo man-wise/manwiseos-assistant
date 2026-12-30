@@ -1,31 +1,115 @@
 //! manwiseOS assistant: the main program.
 //!
-//! For now it only loads the config. Later it will run the voice loop.
+//! Usage:
+//!   manwise-assistant [CONFIG_PATH]                    start the assistant
+//!   manwise-assistant set-key <PROVIDER> [CONFIG_PATH] enter an API key
+//!
+//! For now "start" only loads the config. Later it will run the voice loop.
 
-use std::path::PathBuf;
+use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Where the config lives on an installed manwiseOS system.
 const DEFAULT_CONFIG_PATH: &str = "/etc/manwise/assistant.toml";
 
 fn main() -> ExitCode {
-    // Usage: manwise-assistant [CONFIG_PATH]
-    let config_path = match std::env::args().nth(1) {
-        Some(path) => PathBuf::from(path),
-        None => PathBuf::from(DEFAULT_CONFIG_PATH),
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    let result = match args.first().map(|arg| arg.as_str()) {
+        Some("set-key") => set_key(&args[1..]),
+        Some("--help") | Some("-h") => {
+            print_usage();
+            Ok(())
+        }
+        _ => start(&args),
     };
 
-    let config = match manwise_config::load(&config_path) {
-        Ok(config) => config,
-        Err(err) => {
-            eprintln!("manwise-assistant: {err}");
-            return ExitCode::FAILURE;
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("manwise-assistant: {message}");
+            ExitCode::FAILURE
         }
-    };
+    }
+}
+
+fn print_usage() {
+    println!("Usage:");
+    println!("  manwise-assistant [CONFIG_PATH]");
+    println!("  manwise-assistant set-key <PROVIDER> [CONFIG_PATH]");
+    println!();
+    println!("Default CONFIG_PATH: {DEFAULT_CONFIG_PATH}");
+}
+
+/// The config path from the command line, or the default one.
+fn config_path(arg: Option<&String>) -> PathBuf {
+    match arg {
+        Some(path) => PathBuf::from(path),
+        None => PathBuf::from(DEFAULT_CONFIG_PATH),
+    }
+}
+
+/// The secrets file lives in the same folder as the config file.
+fn secrets_path(config_path: &Path) -> PathBuf {
+    match config_path.parent() {
+        Some(dir) => dir.join(SECRETS_FILE_NAME),
+        None => PathBuf::from(SECRETS_FILE_NAME),
+    }
+}
+
+/// Loads the config and the keys and prints a short summary.
+fn start(args: &[String]) -> Result<(), String> {
+    if args.len() > 1 {
+        return Err("too many arguments (see --help)".to_string());
+    }
+    let config_path = config_path(args.first());
+    let config = manwise_config::load(&config_path).map_err(|err| err.to_string())?;
+    let secrets = Secrets::load(&secrets_path(&config_path)).map_err(|err| err.to_string())?;
 
     println!("manwiseOS assistant started");
     println!("Config: {}", config_path.display());
     println!("Default LLM provider: {}", config.llm.default.name());
 
-    ExitCode::SUCCESS
+    for provider in Provider::ALL {
+        if provider.needs_api_key() && secrets.key(provider).is_none() {
+            println!(
+                "No API key for {0}. Enter one with: manwise-assistant set-key {0}",
+                provider.name()
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Asks the user for an API key (hidden while typing) and saves it.
+fn set_key(args: &[String]) -> Result<(), String> {
+    let Some(name) = args.first() else {
+        return Err("set-key needs a provider: claude, openai or gemini".to_string());
+    };
+    if args.len() > 2 {
+        return Err("too many arguments (see --help)".to_string());
+    }
+    let Some(provider) = Provider::from_name(name) else {
+        return Err(format!("unknown provider '{name}'"));
+    };
+    if !provider.needs_api_key() {
+        return Err(format!("{name} does not need an API key"));
+    }
+
+    let path = secrets_path(&config_path(args.get(1)));
+    let mut secrets = Secrets::load(&path).map_err(|err| err.to_string())?;
+
+    let key = rpassword::prompt_password(format!("API key for {name}: "))
+        .map_err(|err| format!("cannot read the key: {err}"))?;
+    if key.trim().is_empty() {
+        return Err("empty key, nothing saved".to_string());
+    }
+
+    secrets.set_key(provider, &key);
+    secrets.save(&path).map_err(|err| err.to_string())?;
+
+    println!("Saved API key for {name} in {}", path.display());
+    Ok(())
 }

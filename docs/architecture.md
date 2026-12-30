@@ -22,15 +22,27 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 
 ## LLM providers
 
-The assistant supports many providers through two kinds of API:
+These providers are built in. Their API addresses are part of the code, so users never type a URL:
 
-| Kind        | Covers |
-|-------------|--------|
-| `openai`    | Any OpenAI-compatible API: local llama.cpp server, Ollama, OpenAI, OpenRouter, Groq, Gemini (OpenAI-compatible endpoint), and more |
-| `anthropic` | Claude (Anthropic API) |
+| Provider | API kind |
+|----------|----------|
+| `local`  | OpenAI-compatible (llama.cpp server on this machine) |
+| `claude` | Anthropic |
+| `openai` | OpenAI |
+| `gemini` | OpenAI-compatible endpoint |
 
-Providers are listed in the config file. One of them is the default; others can be chosen per task.
-API keys are never stored in the config, only the name of the environment variable that holds them.
+The config file only chooses the default provider and, optionally, a model per provider.
+
+## API keys
+
+Planned for the next step (not built yet):
+
+- The user enters their own API key. No key is ever built into the code or the OS image.
+- Keys are entered through the take-control UI (and a first-boot setup there), or with
+  `manwise-assistant set-key <provider>`. Not by voice: keys are awkward to spell and can be overheard.
+- Keys are stored in `secrets.toml` next to the config (`/etc/manwise/secrets.toml`),
+  readable only by the assistant (permissions `600`).
+- Keys are never sent to the LLM and never written to logs.
 
 ## GPU or CPU
 

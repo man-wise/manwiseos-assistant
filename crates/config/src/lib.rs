@@ -60,6 +60,7 @@ pub enum ConfigError {
     Read(String, std::io::Error),
     Parse(toml::de::Error),
     UnknownDefault(String),
+    DuplicateProvider(String),
 }
 
 impl fmt::Display for ConfigError {
@@ -69,6 +70,9 @@ impl fmt::Display for ConfigError {
             ConfigError::Parse(err) => write!(f, "invalid config: {err}"),
             ConfigError::UnknownDefault(name) => {
                 write!(f, "default provider '{name}' is not in the providers list")
+            }
+            ConfigError::DuplicateProvider(name) => {
+                write!(f, "provider name '{name}' is used more than once")
             }
         }
     }
@@ -86,6 +90,16 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
 /// Parses and checks config text.
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
     let config: Config = toml::from_str(text).map_err(ConfigError::Parse)?;
+
+    // Every provider name must be unique, so `provider(name)` is never ambiguous.
+    let mut seen: Vec<&str> = Vec::new();
+    for provider in &config.llm.providers {
+        let name = provider.name.as_str();
+        if seen.contains(&name) {
+            return Err(ConfigError::DuplicateProvider(name.to_string()));
+        }
+        seen.push(name);
+    }
 
     if config.llm.provider(&config.llm.default).is_none() {
         return Err(ConfigError::UnknownDefault(config.llm.default));
@@ -142,6 +156,15 @@ mod tests {
         let text = VALID.replace(r#"kind = "openai""#, r#"kind = "something""#);
 
         assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));
+    }
+
+    #[test]
+    fn rejects_duplicate_provider_names() {
+        let text = VALID.replace(r#"name = "claude""#, r#"name = "local""#);
+
+        let result = parse(&text);
+
+        assert!(matches!(result, Err(ConfigError::DuplicateProvider(name)) if name == "local"));
     }
 
     #[test]

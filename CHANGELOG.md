@@ -14,3 +14,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `set-key` command: the user enters their own API key, stored in `secrets.toml` (permissions 600).
 - `llm` crate: chat with OpenAI-compatible APIs (llama.cpp, OpenAI, Gemini) and Claude.
 - Text chat in the terminal with conversation history and `/use`, `/reset`, `/quit` commands.
+- `tools` crate: `system_info`, `read_file`, `list_dir` and `run_shell`. Private files are never readable.
+- Tool calling for all providers, and an agent loop: shell commands need the user's "y".
+- Audit log: one JSON line per tool call, written before the tool runs (`[tools] audit_log`).

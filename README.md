@@ -39,6 +39,12 @@ Without an argument, the config is read from `/etc/manwise/assistant.toml`.
 For now the assistant is a text chat in the terminal (voice comes later).
 Chat commands: `/use <provider>`, `/reset`, `/help`, `/quit`.
 
+The assistant can use OS tools (see `crates/tools`). Reading information runs on its own;
+every shell command is shown first and runs only if you answer `y`.
+All tool calls are written to the audit log (`audit_log` in the config).
+If the log cannot be written, no tool runs. The default `/var/log/manwise/` folder must exist
+and be writable by the assistant (the manwiseOS image will create it).
+
 ### Local model
 
 The `local` provider talks to a llama.cpp server on `127.0.0.1:8080`:
@@ -59,7 +65,7 @@ The key is saved in `secrets.toml` next to the config file (permissions `600`, i
 
 ## Status
 
-Milestone 2: text chat with a local or cloud LLM. No voice or OS tools yet.
+Milestone 4: text chat with a local or cloud LLM that can use OS tools, with approval and an audit log. No voice yet.
 
 ## Contributing with AI
 

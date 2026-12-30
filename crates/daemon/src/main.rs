@@ -25,7 +25,7 @@ fn main() -> ExitCode {
 
     println!("manwiseOS assistant started");
     println!("Config: {}", config_path.display());
-    println!("Default LLM provider: {}", config.llm.default);
+    println!("Default LLM provider: {}", config.llm.default.name());
 
     ExitCode::SUCCESS
 }

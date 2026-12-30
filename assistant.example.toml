@@ -1,38 +1,14 @@
 # manwiseOS assistant settings (example).
 # On manwiseOS this file lives at /etc/manwise/assistant.toml.
-# API keys are never written here, only the name of the environment variable that holds them.
+#
+# API addresses are built into the assistant, so there are no URLs here.
+# API keys are never written here; the user enters them (see docs/architecture.md).
 
 [llm]
-# Provider used when a task does not ask for another one.
+# Provider used by default: local, claude, openai or gemini.
 default = "local"
 
-# Local model through the llama.cpp server (OpenAI-compatible API).
-[[llm.providers]]
-name = "local"
-kind = "openai"
-base_url = "http://127.0.0.1:8080/v1"
-model = "local"
-
-# Claude (Anthropic API).
-[[llm.providers]]
-name = "claude"
-kind = "anthropic"
-base_url = "https://api.anthropic.com"
-model = "claude-sonnet-5-5"
-api_key_env = "ANTHROPIC_API_KEY"
-
-# OpenAI.
-[[llm.providers]]
-name = "openai"
-kind = "openai"
-base_url = "https://api.openai.com/v1"
-model = "gpt-5"
-api_key_env = "OPENAI_API_KEY"
-
-# Gemini through its OpenAI-compatible endpoint.
-[[llm.providers]]
-name = "gemini"
-kind = "openai"
-base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
-model = "gemini-2.5-flash"
-api_key_env = "GEMINI_API_KEY"
+# Optional: choose a model per provider. Built-in defaults are used otherwise.
+# [llm.models]
+# claude = "claude-opus-5-5"
+# openai = "gpt-5"

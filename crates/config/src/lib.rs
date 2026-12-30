@@ -1,6 +1,14 @@
 //! Loads the assistant settings from a TOML file.
+//!
+//! The config only chooses providers and models. API addresses are built in
+//! (see `provider`), and API keys are never stored here.
+
+mod provider;
+
+pub use provider::{ApiKind, Provider};
 
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
@@ -15,42 +23,24 @@ pub struct Config {
     pub llm: LlmConfig,
 }
 
-/// The language models the assistant can use.
+/// Language model settings.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LlmConfig {
-    /// Name of the provider used when a task does not ask for another one.
-    pub default: String,
-    pub providers: Vec<Provider>,
-}
-
-/// One language model provider, local or cloud.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Provider {
-    pub name: String,
-    pub kind: ProviderKind,
-    pub base_url: String,
-    pub model: String,
-    /// Name of the environment variable that holds the API key.
-    /// The key itself is never written in the config file.
-    pub api_key_env: Option<String>,
-}
-
-/// The kind of API a provider speaks.
-#[derive(Debug, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum ProviderKind {
-    /// Any OpenAI-compatible API: llama.cpp server, Ollama, OpenAI, OpenRouter, ...
-    OpenAi,
-    /// Anthropic's Claude API.
-    Anthropic,
+    /// Provider used when a task does not ask for another one.
+    pub default: Provider,
+    /// Optional model choice per provider. Built-in defaults are used otherwise.
+    #[serde(default)]
+    pub models: HashMap<Provider, String>,
 }
 
 impl LlmConfig {
-    /// Finds a provider by its name.
-    pub fn provider(&self, name: &str) -> Option<&Provider> {
-        self.providers.iter().find(|p| p.name == name)
+    /// The model to use for `provider`.
+    pub fn model(&self, provider: Provider) -> &str {
+        match self.models.get(&provider) {
+            Some(model) => model,
+            None => provider.default_model(),
+        }
     }
 }
 
@@ -59,8 +49,6 @@ impl LlmConfig {
 pub enum ConfigError {
     Read(String, std::io::Error),
     Parse(toml::de::Error),
-    UnknownDefault(String),
-    DuplicateProvider(String),
 }
 
 impl fmt::Display for ConfigError {
@@ -68,44 +56,22 @@ impl fmt::Display for ConfigError {
         match self {
             ConfigError::Read(path, err) => write!(f, "cannot read {path}: {err}"),
             ConfigError::Parse(err) => write!(f, "invalid config: {err}"),
-            ConfigError::UnknownDefault(name) => {
-                write!(f, "default provider '{name}' is not in the providers list")
-            }
-            ConfigError::DuplicateProvider(name) => {
-                write!(f, "provider name '{name}' is used more than once")
-            }
         }
     }
 }
 
 impl std::error::Error for ConfigError {}
 
-/// Reads and checks the config file at `path`.
+/// Reads the config file at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
     let text = fs::read_to_string(path)
         .map_err(|err| ConfigError::Read(path.display().to_string(), err))?;
     parse(&text)
 }
 
-/// Parses and checks config text.
+/// Parses config text.
 pub fn parse(text: &str) -> Result<Config, ConfigError> {
-    let config: Config = toml::from_str(text).map_err(ConfigError::Parse)?;
-
-    // Every provider name must be unique, so `provider(name)` is never ambiguous.
-    let mut seen: Vec<&str> = Vec::new();
-    for provider in &config.llm.providers {
-        let name = provider.name.as_str();
-        if seen.contains(&name) {
-            return Err(ConfigError::DuplicateProvider(name.to_string()));
-        }
-        seen.push(name);
-    }
-
-    if config.llm.provider(&config.llm.default).is_none() {
-        return Err(ConfigError::UnknownDefault(config.llm.default));
-    }
-
-    Ok(config)
+    toml::from_str(text).map_err(ConfigError::Parse)
 }
 
 #[cfg(test)]
@@ -114,65 +80,64 @@ mod tests {
 
     const VALID: &str = r#"
         [llm]
-        default = "local"
+        default = "claude"
 
-        [[llm.providers]]
-        name = "local"
-        kind = "openai"
-        base_url = "http://127.0.0.1:8080/v1"
-        model = "qwen"
-
-        [[llm.providers]]
-        name = "claude"
-        kind = "anthropic"
-        base_url = "https://api.anthropic.com"
-        model = "claude-sonnet-5-5"
-        api_key_env = "ANTHROPIC_API_KEY"
+        [llm.models]
+        claude = "claude-opus-5-5"
     "#;
 
     #[test]
     fn parses_valid_config() {
         let config = parse(VALID).unwrap();
 
-        assert_eq!(config.llm.default, "local");
-        assert_eq!(config.llm.providers.len(), 2);
-
-        let claude = config.llm.provider("claude").unwrap();
-        assert_eq!(claude.kind, ProviderKind::Anthropic);
-        assert_eq!(claude.api_key_env.as_deref(), Some("ANTHROPIC_API_KEY"));
+        assert_eq!(config.llm.default, Provider::Claude);
+        assert_eq!(config.llm.model(Provider::Claude), "claude-opus-5-5");
     }
 
     #[test]
-    fn rejects_unknown_default_provider() {
-        let text = VALID.replace(r#"default = "local""#, r#"default = "missing""#);
+    fn uses_default_model_when_not_set() {
+        let config = parse(VALID).unwrap();
 
-        let result = parse(&text);
-
-        assert!(matches!(result, Err(ConfigError::UnknownDefault(name)) if name == "missing"));
+        assert_eq!(config.llm.model(Provider::Gemini), "gemini-2.5-flash");
     }
 
     #[test]
-    fn rejects_unknown_provider_kind() {
-        let text = VALID.replace(r#"kind = "openai""#, r#"kind = "something""#);
+    fn models_section_is_optional() {
+        let config = parse("[llm]\ndefault = \"local\"").unwrap();
+
+        assert_eq!(config.llm.default, Provider::Local);
+    }
+
+    #[test]
+    fn rejects_unknown_provider() {
+        let text = VALID.replace(r#"default = "claude""#, r#"default = "missing""#);
 
         assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));
     }
 
     #[test]
-    fn rejects_duplicate_provider_names() {
-        let text = VALID.replace(r#"name = "claude""#, r#"name = "local""#);
+    fn config_names_match_provider_names() {
+        // The names serde accepts must be the same as Provider::name().
+        for provider in Provider::ALL {
+            let text = format!("[llm]\ndefault = \"{}\"", provider.name());
 
-        let result = parse(&text);
+            assert_eq!(parse(&text).unwrap().llm.default, provider);
+        }
+    }
 
-        assert!(matches!(result, Err(ConfigError::DuplicateProvider(name)) if name == "local"));
+    #[test]
+    fn rejects_unknown_provider_in_models() {
+        let text = VALID.replace(r#"claude = "claude-opus-5-5""#, r#"claud = "x""#);
+
+        assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));
     }
 
     #[test]
     fn rejects_unknown_keys() {
         // An API key pasted into the file by mistake must not be accepted.
         let text = VALID.replace(
-            r#"model = "qwen""#,
-            "model = \"qwen\"\napi_key = \"secret\"",
+            r#"default = "claude""#,
+            "default = \"claude\"\napi_key = \"secret\"",
         );
 
         assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));

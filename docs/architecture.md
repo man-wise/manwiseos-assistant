@@ -19,3 +19,21 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
                                          v
                        OS tools: shell, files, packages, services, network, power
 ```
+
+## LLM providers
+
+The assistant supports many providers through two kinds of API:
+
+| Kind        | Covers |
+|-------------|--------|
+| `openai`    | Any OpenAI-compatible API: local llama.cpp server, Ollama, OpenAI, OpenRouter, Groq, Gemini (OpenAI-compatible endpoint), and more |
+| `anthropic` | Claude (Anthropic API) |
+
+Providers are listed in the config file. One of them is the default; others can be chosen per task.
+API keys are never stored in the config, only the name of the environment variable that holds them.
+
+## GPU or CPU
+
+Local models run on the GPU when there is one, otherwise on the CPU.
+llama.cpp is built with the Vulkan backend, which works on NVIDIA, AMD and Intel GPUs
+and falls back to the CPU automatically when no GPU is found.

@@ -6,13 +6,18 @@ use std::fs;
 use std::path::Path;
 
 /// All assistant settings.
+///
+/// Unknown keys are rejected, so typos (or an API key pasted by mistake)
+/// are reported instead of silently ignored.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     pub llm: LlmConfig,
 }
 
 /// The language models the assistant can use.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LlmConfig {
     /// Name of the provider used when a task does not ask for another one.
     pub default: String,
@@ -21,6 +26,7 @@ pub struct LlmConfig {
 
 /// One language model provider, local or cloud.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Provider {
     pub name: String,
     pub kind: ProviderKind,
@@ -134,6 +140,17 @@ mod tests {
     #[test]
     fn rejects_unknown_provider_kind() {
         let text = VALID.replace(r#"kind = "openai""#, r#"kind = "something""#);
+
+        assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        // An API key pasted into the file by mistake must not be accepted.
+        let text = VALID.replace(
+            r#"model = "qwen""#,
+            "model = \"qwen\"\napi_key = \"secret\"",
+        );
 
         assert!(matches!(parse(&text), Err(ConfigError::Parse(_))));
     }

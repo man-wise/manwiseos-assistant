@@ -19,3 +19,4 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Audit log: one JSON line per tool call, written before the tool runs (`[tools] audit_log`).
 - Long-term memory (`memory` crate, `[memory] dir`): `memory_save`, `memory_search` and
   `memory_forget` tools; saved memories are given to the model every turn.
+- Spoken answers with Piper (`tts` crate, `[tts]` config) and a `/mute` command.

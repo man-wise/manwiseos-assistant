@@ -24,6 +24,18 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 | `config`  | Settings file loading |
 | `ui`      | Small text UI so a person can take control of the machine |
 
+### Speech
+
+With `[tts] enabled = true`, every answer is also spoken with [Piper](https://github.com/OHF-Voice/piper1-gpl)
+and played with `aplay`. `/mute` turns speech off and on. You need Piper and a voice, e.g.:
+
+```bash
+python3 -m venv ~/piper && ~/piper/bin/pip install piper-tts
+# voice: en_US-lessac-medium.onnx and .onnx.json from huggingface.co/rhasspy/piper-voices
+```
+
+Then set `piper` and `voice` in the `[tts]` section of the config.
+
 ### Memory
 
 The assistant has a long-term memory (`[memory] dir` in the config, default
@@ -49,7 +61,7 @@ cargo run -- assistant.example.toml
 Without an argument, the config is read from `/etc/manwise/assistant.toml`.
 
 For now the assistant is a text chat in the terminal (voice comes later).
-Chat commands: `/use <provider>`, `/reset`, `/help`, `/quit`.
+Chat commands: `/use <provider>`, `/mute`, `/reset`, `/help`, `/quit`.
 
 The assistant can use OS tools (see `crates/tools`). Reading information runs on its own;
 every shell command is shown first and runs only if you answer `y`.
@@ -77,7 +89,7 @@ The key is saved in `secrets.toml` next to the config file (permissions `600`, i
 
 ## Status
 
-Milestone 4: text chat with a local or cloud LLM that can use OS tools, with approval and an audit log. No voice yet.
+Milestone 5: chat with a local or cloud LLM that uses OS tools (with approval and an audit log), remembers things, and speaks its answers. Speech input comes next.
 
 ## Contributing with AI
 

@@ -5,6 +5,7 @@ use manwise_asr::{Recorder, Transcriber};
 use manwise_tools::terminal::printable;
 use manwise_tts::Speaker;
 use std::io::{self, BufRead, Write};
+use std::time::Duration;
 
 /// Speech output and input, each only if turned on in the config.
 pub struct Voice {
@@ -27,6 +28,29 @@ impl Voice {
         if let Err(err) = speaker.speak(answer) {
             println!("[speech error] {}", printable(&err.to_string()));
         }
+    }
+
+    /// Hands-free: waits for speech (at most `max_wait`, or forever if `None`),
+    /// and returns what was said when the speaker pauses.
+    /// `Ok(None)`: nothing was said or the time ran out. `Err`: listening failed.
+    pub fn hear(&self, max_wait: Option<Duration>) -> Result<Option<String>, String> {
+        let Some(listener) = &self.listener else {
+            return Err("listening is off ([asr] enabled)".to_string());
+        };
+
+        let recording = match listener.recorder.next_utterance(max_wait) {
+            Ok(Some(recording)) => recording,
+            Ok(None) => return Ok(None),
+            Err(err) => return Err(err.to_string()),
+        };
+        let text = listener
+            .transcriber
+            .transcribe(&recording.path())
+            .map_err(|err| err.to_string())?;
+        if text.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(text))
     }
 
     /// Push-to-talk: records until the user presses Enter, then returns the

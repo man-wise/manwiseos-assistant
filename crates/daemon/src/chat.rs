@@ -7,7 +7,7 @@ use crate::voice::Voice;
 use manwise_config::{Config, Provider, Secrets};
 use manwise_llm::{Conversation, LlmClient};
 use manwise_tools::terminal::printable;
-use manwise_tools::{AuditLog, Memory};
+use manwise_tools::{AuditLog, Decision, Memory};
 use std::io::{self, BufRead, Write};
 
 /// How the assistant should behave. Answers will be spoken later,
@@ -38,16 +38,7 @@ pub fn run(
     memory: &Memory,
     voice: &Voice,
 ) -> Result<(), String> {
-    // If the default provider cannot be used (e.g. no API key yet), fall back to
-    // the local model so the user can still chat and fix it.
-    let mut client = match make_client(config, secrets, config.llm.default) {
-        Ok(client) => client,
-        Err(err) => {
-            println!("[error] {err}");
-            println!("Falling back to the local model.");
-            make_client(config, secrets, Provider::Local)?
-        }
-    };
+    let mut client = start_client(config, secrets)?;
     let mut conversation = Conversation::new(SYSTEM_PROMPT);
     let mut muted = false;
 
@@ -125,7 +116,7 @@ pub fn run(
 
 /// The instructions for the model, followed by the saved memories.
 /// Memories are marked as data: text saved earlier must not act as commands.
-fn system_prompt(memory: &Memory) -> String {
+pub fn system_prompt(memory: &Memory) -> String {
     let memories = memory.summary(MAX_MEMORY_CHARS);
     if memories.is_empty() {
         return SYSTEM_PROMPT.to_string();
@@ -134,7 +125,16 @@ fn system_prompt(memory: &Memory) -> String {
 }
 
 /// Asks the user to approve a risky action. Only "y" or "yes" counts as yes.
-fn confirm(description: &str) -> bool {
+fn confirm(description: &str) -> Decision {
+    if ask_keyboard(description) {
+        Decision::Approved
+    } else {
+        Decision::Denied
+    }
+}
+
+/// Asks on the keyboard; true only for "y" or "yes".
+fn ask_keyboard(description: &str) -> bool {
     // "\x1b[0m" resets any text style left on the screen, so the question is visible.
     print!("\x1b[0mAllow the assistant to {description}? [y/N] ");
     if io::stdout().flush().is_err() {
@@ -196,6 +196,19 @@ fn run_command(
         _ => println!("{HELP}"),
     }
     CommandResult::Continue
+}
+
+/// The client for the default provider. If it cannot be used (e.g. no API
+/// key yet), falls back to the local model so the user can still talk and fix it.
+pub fn start_client(config: &Config, secrets: &Secrets) -> Result<LlmClient, String> {
+    match make_client(config, secrets, config.llm.default) {
+        Ok(client) => Ok(client),
+        Err(err) => {
+            println!("[error] {err}");
+            println!("Falling back to the local model.");
+            make_client(config, secrets, Provider::Local)
+        }
+    }
 }
 
 /// Creates a client for `provider` with its model and the user's key.

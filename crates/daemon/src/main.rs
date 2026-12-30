@@ -1,13 +1,13 @@
 //! manwiseOS assistant: the main program.
 //!
 //! Usage:
-//!   manwise-assistant [CONFIG_PATH]                    start the assistant
+//!   manwise-assistant [CONFIG_PATH]                    chat (typing or push-to-talk)
+//!   manwise-assistant listen [CONFIG_PATH]             hands-free (wake word)
 //!   manwise-assistant set-key <PROVIDER> [CONFIG_PATH] enter an API key
-//!
-//! For now "start" runs a text chat. Later it will run the voice loop.
 
 mod agent;
 mod chat;
+mod handsfree;
 mod voice;
 
 use manwise_asr::{Recorder, Transcriber};
@@ -26,11 +26,12 @@ fn main() -> ExitCode {
 
     let result = match args.first().map(|arg| arg.as_str()) {
         Some("set-key") => set_key(&args[1..]),
+        Some("listen") => start(&args[1..], Mode::HandsFree),
         Some("--help") | Some("-h") => {
             print_usage();
             Ok(())
         }
-        _ => start(&args),
+        _ => start(&args, Mode::Chat),
     };
 
     match result {
@@ -44,7 +45,8 @@ fn main() -> ExitCode {
 
 fn print_usage() {
     println!("Usage:");
-    println!("  manwise-assistant [CONFIG_PATH]");
+    println!("  manwise-assistant [CONFIG_PATH]           chat (typing or push-to-talk)");
+    println!("  manwise-assistant listen [CONFIG_PATH]    hands-free (wake word)");
     println!("  manwise-assistant set-key <PROVIDER> [CONFIG_PATH]");
     println!();
     println!("Default CONFIG_PATH: {DEFAULT_CONFIG_PATH}");
@@ -66,8 +68,16 @@ fn secrets_path(config_path: &Path) -> PathBuf {
     }
 }
 
-/// Loads the config and the keys, then starts the chat.
-fn start(args: &[String]) -> Result<(), String> {
+/// How the user talks to the assistant.
+enum Mode {
+    /// Typing, or push-to-talk with Enter.
+    Chat,
+    /// Voice only: wake word, spoken answers, spoken approval.
+    HandsFree,
+}
+
+/// Loads the config and the keys, then starts the chosen mode.
+fn start(args: &[String], mode: Mode) -> Result<(), String> {
     if args.len() > 1 {
         return Err("too many arguments (see --help)".to_string());
     }
@@ -111,7 +121,10 @@ fn start(args: &[String]) -> Result<(), String> {
     };
 
     let voice = Voice { speaker, listener };
-    chat::run(&config, &secrets, &audit, &memory, &voice)
+    match mode {
+        Mode::Chat => chat::run(&config, &secrets, &audit, &memory, &voice),
+        Mode::HandsFree => handsfree::run(&config, &secrets, &audit, &memory, &voice),
+    }
 }
 
 /// Asks the user for an API key (hidden while typing) and saves it.

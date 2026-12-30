@@ -20,8 +20,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub enum Decision {
     /// A safe tool; it ran without asking.
     Auto,
-    /// The user said yes.
+    /// The user said yes on the keyboard.
     Approved,
+    /// The user said yes by voice (anyone in the room could have said it).
+    #[serde(rename = "approved_by_voice")]
+    ApprovedByVoice,
     /// The user said no; the tool did not run.
     Denied,
 }

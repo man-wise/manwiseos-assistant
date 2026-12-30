@@ -32,7 +32,8 @@ pub fn tool_specs() -> Vec<ToolSpec> {
 /// Runs one turn: the user's text in, the model's final answer out.
 ///
 /// `confirm` is asked before every risky tool call, with a sentence like
-/// "run the command: apt install vim"; it returns true only if the user agrees.
+/// "run the command: apt install vim". It returns `Decision::Denied`, or how
+/// the user agreed (`Approved` on the keyboard, `ApprovedByVoice`).
 /// On error the turn is removed from the conversation.
 pub fn run_turn(
     conversation: &mut Conversation,
@@ -40,7 +41,7 @@ pub fn run_turn(
     audit: &AuditLog,
     memory: &Memory,
     text: &str,
-    confirm: &mut dyn FnMut(&str) -> bool,
+    confirm: &mut dyn FnMut(&str) -> Decision,
 ) -> Result<String, String> {
     let tools = tool_specs();
     conversation.add_user(text);
@@ -99,7 +100,7 @@ fn handle_call(
     call: &ToolCall,
     audit: &AuditLog,
     memory: &Memory,
-    confirm: &mut dyn FnMut(&str) -> bool,
+    confirm: &mut dyn FnMut(&str) -> Decision,
 ) -> Result<String, String> {
     let Some(tool) = Tool::from_name(&call.name) else {
         let output = format!("error: unknown tool '{}'", call.name);
@@ -110,8 +111,12 @@ fn handle_call(
     let description = tool.describe_call(&call.arguments, memory);
     let decision = match tool.risk() {
         Risk::Safe => Decision::Auto,
-        Risk::AskFirst if confirm(&description) => Decision::Approved,
-        Risk::AskFirst => Decision::Denied,
+        // `confirm` should never answer `Auto`; if it does, treat it as no,
+        // so a risky tool can never run without an approval in the log.
+        Risk::AskFirst => match confirm(&description) {
+            Decision::Auto => Decision::Denied,
+            other => other,
+        },
     };
 
     if decision == Decision::Denied {
@@ -207,7 +212,7 @@ mod tests {
             &call("run_shell", json!({"command": command})),
             &log,
             &no_memory(),
-            &mut |_| false,
+            &mut |_| Decision::Denied,
         );
 
         assert_eq!(output.unwrap(), DENIED_MESSAGE);
@@ -229,7 +234,7 @@ mod tests {
             &no_memory(),
             &mut |text| {
                 asked = text.to_string();
-                true
+                Decision::Approved
             },
         );
 
@@ -266,7 +271,7 @@ mod tests {
             &call("format_disk", json!({})),
             &log,
             &no_memory(),
-            &mut |_| true,
+            &mut |_| Decision::Approved,
         );
 
         assert!(output.unwrap().contains("unknown tool"));
@@ -284,7 +289,7 @@ mod tests {
             &call("run_shell", json!({"command": command})),
             &log,
             &no_memory(),
-            &mut |_| true,
+            &mut |_| Decision::Approved,
         );
 
         assert!(output.is_err());

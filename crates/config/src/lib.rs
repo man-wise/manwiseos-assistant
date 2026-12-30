@@ -49,6 +49,8 @@ pub struct AsrConfig {
     /// The recording program (arecord options are used): a name found in
     /// PATH, or a full path. Default: "arecord".
     pub recorder: Option<PathBuf>,
+    /// The word that wakes the assistant in hands-free mode. Default: "manwise".
+    pub wake_word: Option<String>,
 }
 
 /// The Whisper model used when the config does not say.
@@ -133,6 +135,14 @@ impl Config {
             .whisper
             .clone()
             .unwrap_or_else(|| PathBuf::from("whisper-cli"))
+    }
+
+    /// The wake word for hands-free mode.
+    pub fn asr_wake_word(&self) -> String {
+        self.asr
+            .wake_word
+            .clone()
+            .unwrap_or_else(|| "manwise".to_string())
     }
 
     /// The recording program (a name found in PATH, or a full path).
@@ -334,6 +344,7 @@ mod tests {
         assert!(!config.asr.enabled);
         assert_eq!(config.asr_whisper(), PathBuf::from("whisper-cli"));
         assert_eq!(config.asr_recorder(), PathBuf::from("arecord"));
+        assert_eq!(config.asr_wake_word(), "manwise");
         assert_eq!(
             config.asr_model(Path::new("/etc/manwise")),
             PathBuf::from(DEFAULT_WHISPER_MODEL)

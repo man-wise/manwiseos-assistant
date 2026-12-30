@@ -38,3 +38,5 @@ enabled = false
 # whisper = "whisper-cli"   # from whisper.cpp
 # model = "/usr/share/manwise/models/ggml-base.en.bin"
 # recorder = "arecord"
+# Hands-free mode (manwise-assistant listen) starts when it hears this word.
+# wake_word = "manwise"

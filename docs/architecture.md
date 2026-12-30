@@ -35,13 +35,12 @@ The config file only chooses the default provider and, optionally, a model per p
 
 ## API keys
 
-Planned for the next step (not built yet):
-
 - The user enters their own API key. No key is ever built into the code or the OS image.
-- Keys are entered through the take-control UI (and a first-boot setup there), or with
-  `manwise-assistant set-key <provider>`. Not by voice: keys are awkward to spell and can be overheard.
+- Today: `manwise-assistant set-key <provider>` asks for the key (hidden while typing).
+- Planned: entering keys in the take-control UI, with a first-boot setup there.
+  Not by voice: keys are awkward to spell and can be overheard.
 - Keys are stored in `secrets.toml` next to the config (`/etc/manwise/secrets.toml`),
-  readable only by the assistant (permissions `600`).
+  readable only by its owner (permissions `600`).
 - Keys are never sent to the LLM and never written to logs.
 
 ## GPU or CPU

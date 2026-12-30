@@ -36,6 +36,16 @@ cargo run -- assistant.example.toml
 
 Without an argument, the config is read from `/etc/manwise/assistant.toml`.
 
+### API keys
+
+Cloud providers (claude, openai, gemini) need your own API key:
+
+```bash
+cargo run -- set-key claude assistant.example.toml
+```
+
+The key is saved in `secrets.toml` next to the config file (permissions `600`, ignored by git).
+
 ## Status
 
 Milestone 1: the program starts and loads its config. No voice or LLM yet.

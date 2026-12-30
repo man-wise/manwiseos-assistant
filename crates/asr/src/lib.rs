@@ -4,20 +4,34 @@
 //! microphone -> arecord -> recording.wav -> whisper-cli -> text
 //! ```
 //!
+//! Two ways to record: push-to-talk (`start` / `stop`), or hands-free
+//! (`next_utterance`), which listens until someone speaks and stops at the
+//! next pause (see `vad`). `wake` checks for the wake word and spoken "yes".
+//!
 //! Recordings are written to a fresh private folder (permissions 700) that is
 //! removed afterwards. The assistant runs as root, so a fixed path in /tmp
 //! would let other users swap the file for a link.
 
+mod vad;
+pub mod wake;
+mod wav;
 mod workdir;
 
 use std::fmt;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
+use vad::{FRAME_SAMPLES, Vad, VadEvent};
 use workdir::WorkDir;
 
 /// Whisper expects 16 kHz, 16-bit, mono audio.
 const SAMPLE_RATE: &str = "16000";
+const SAMPLE_RATE_HZ: u32 = 16000;
+
+/// The arecord options for 16 kHz, 16-bit, mono audio.
+const RECORD_FORMAT: [&str; 7] = ["-q", "-f", "S16_LE", "-c", "1", "-r", SAMPLE_RATE];
 
 /// Size of a WAV file header; a file this small holds no audio.
 const WAV_HEADER_BYTES: u64 = 44;
@@ -48,17 +62,8 @@ impl Recorder {
         })?;
 
         let child = Command::new(&self.program)
-            .args([
-                "-q",
-                "-f",
-                "S16_LE",
-                "-c",
-                "1",
-                "-r",
-                SAMPLE_RATE,
-                "-t",
-                "wav",
-            ])
+            .args(RECORD_FORMAT)
+            .args(["-t", "wav"])
             .arg(dir.audio_file())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -67,6 +72,48 @@ impl Recorder {
             .map_err(|err| AsrError::Start(self.program.display().to_string(), err))?;
 
         Ok(Recording { child, dir })
+    }
+
+    /// Hands-free: listens until someone speaks, and returns the recording
+    /// when they pause. Returns `None` if nobody started speaking within
+    /// `max_wait` (no limit if `None`).
+    ///
+    /// The microphone is only open during this call, so the assistant does
+    /// not hear its own voice while it speaks.
+    ///
+    /// Known limit: `max_wait` is checked between audio frames, so a recorder
+    /// that starts but never sends audio blocks this call.
+    pub fn next_utterance(
+        &self,
+        max_wait: Option<Duration>,
+    ) -> Result<Option<FinishedRecording>, AsrError> {
+        let mut child = Command::new(&self.program)
+            .args(RECORD_FORMAT)
+            .args(["-t", "raw"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| AsrError::Start(self.program.display().to_string(), err))?;
+
+        let result = match child.stdout.take() {
+            Some(audio) => wait_for_utterance(audio, max_wait),
+            None => Err(AsrError::Failed("no audio from the recorder".to_string())),
+        };
+
+        // Always stop and wait for the recorder, also on errors.
+        let _ = child.kill();
+        let _ = child.wait();
+
+        let Some(samples) = result? else {
+            return Ok(None);
+        };
+        let dir = WorkDir::create().map_err(|err| {
+            AsrError::Failed(format!("cannot create a folder for the recording: {err}"))
+        })?;
+        wav::write_wav(&dir.audio_file(), &samples, SAMPLE_RATE_HZ)
+            .map_err(|err| AsrError::Failed(format!("cannot save the recording: {err}")))?;
+        Ok(Some(FinishedRecording { dir }))
     }
 }
 
@@ -95,6 +142,42 @@ impl Recording {
             ));
         }
         Ok(FinishedRecording { dir: self.dir })
+    }
+}
+
+/// Reads raw audio frames until the voice activity detector finds one
+/// complete utterance. `None` if `max_wait` passes before speech starts.
+fn wait_for_utterance(
+    mut audio: ChildStdout,
+    max_wait: Option<Duration>,
+) -> Result<Option<Vec<i16>>, AsrError> {
+    let started_at = Instant::now();
+    let mut vad = Vad::new();
+    let mut speaking = false;
+    let mut bytes = vec![0u8; FRAME_SAMPLES * 2];
+
+    loop {
+        if audio.read_exact(&mut bytes).is_err() {
+            return Err(AsrError::Failed(
+                "the recorder stopped (no microphone?)".to_string(),
+            ));
+        }
+        // Two bytes per sample, little-endian.
+        let mut frame = Vec::with_capacity(FRAME_SAMPLES);
+        for i in 0..FRAME_SAMPLES {
+            frame.push(i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]));
+        }
+
+        match vad.push(&frame) {
+            VadEvent::Started => speaking = true,
+            VadEvent::Finished(samples) => return Ok(Some(samples)),
+            VadEvent::Nothing => {}
+        }
+
+        let waited_too_long = max_wait.is_some_and(|limit| started_at.elapsed() > limit);
+        if !speaking && waited_too_long {
+            return Ok(None);
+        }
     }
 }
 
@@ -269,5 +352,40 @@ mod tests {
 
         println!("transcript: {text}");
         assert!(text.to_lowercase().contains("hello"));
+    }
+
+    /// Listens to a quiet room with the real microphone: nobody speaks,
+    /// so it must give up after the wait time.
+    #[test]
+    #[ignore]
+    fn live_next_utterance_times_out() {
+        let recorder = Recorder::new(Path::new("arecord"));
+        let started = Instant::now();
+
+        let result = recorder
+            .next_utterance(Some(Duration::from_secs(2)))
+            .unwrap();
+
+        assert!(result.is_none());
+        assert!(started.elapsed() < Duration::from_secs(4));
+    }
+
+    /// Hands-free path end to end. MANWISE_TEST_RECORDER is a script that
+    /// prints raw 16 kHz speech saying "Hey Manwise, what time is it?".
+    #[test]
+    #[ignore]
+    fn live_next_utterance_and_wake_word() {
+        let recorder = Recorder::new(Path::new(&std::env::var("MANWISE_TEST_RECORDER").unwrap()));
+        let transcriber = Transcriber::new(
+            Path::new(&std::env::var("MANWISE_WHISPER").unwrap()),
+            Path::new(&std::env::var("MANWISE_WHISPER_MODEL").unwrap()),
+        );
+
+        let recording = recorder.next_utterance(None).unwrap().unwrap();
+        let text = transcriber.transcribe(&recording.path()).unwrap();
+
+        println!("transcript: {text}");
+        let command = wake::after_wake_word(&text, "manwise").unwrap();
+        assert!(command.to_lowercase().contains("time"));
     }
 }

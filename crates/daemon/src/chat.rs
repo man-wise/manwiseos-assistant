@@ -62,9 +62,13 @@ pub fn run(config: &Config, secrets: &Secrets) -> Result<(), String> {
             }
         }
 
-        match conversation.ask(&client, line) {
-            Ok(reply) => println!("{reply}"),
-            Err(err) => println!("[error] {err}"),
+        conversation.add_user(line);
+        match conversation.send(&client, &[]) {
+            Ok(reply) => println!("{}", reply.text),
+            Err(err) => {
+                conversation.cancel_turn();
+                println!("[error] {err}");
+            }
         }
     }
 }

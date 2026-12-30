@@ -9,6 +9,7 @@ name = "manwise-assistant"
 path = "src/main.rs"
 
 [dependencies]
+manwise-asr = { path = "../asr" }
 manwise-config = { path = "../config" }
 manwise-llm = { path = "../llm" }
 manwise-tools = { path = "../tools" }

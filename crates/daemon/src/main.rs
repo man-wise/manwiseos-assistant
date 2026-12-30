@@ -8,12 +8,15 @@
 
 mod agent;
 mod chat;
+mod voice;
 
+use manwise_asr::{Recorder, Transcriber};
 use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
 use manwise_tools::{AuditLog, Memory};
 use manwise_tts::Speaker;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use voice::{Listener, Voice};
 
 /// Where the config lives on an installed manwiseOS system.
 const DEFAULT_CONFIG_PATH: &str = "/etc/manwise/assistant.toml";
@@ -95,7 +98,20 @@ fn start(args: &[String]) -> Result<(), String> {
         None
     };
 
-    chat::run(&config, &secrets, &audit, &memory, speaker.as_ref())
+    let listener = if config.asr.enabled {
+        let model = config.asr_model(config_dir);
+        println!("Listening: on (model {})", model.display());
+        Some(Listener {
+            recorder: Recorder::new(&config.asr_recorder()),
+            transcriber: Transcriber::new(&config.asr_whisper(), &model),
+        })
+    } else {
+        println!("Listening: off");
+        None
+    };
+
+    let voice = Voice { speaker, listener };
+    chat::run(&config, &secrets, &audit, &memory, &voice)
 }
 
 /// Asks the user for an API key (hidden while typing) and saves it.

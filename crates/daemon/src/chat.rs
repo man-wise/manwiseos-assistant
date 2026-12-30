@@ -3,11 +3,11 @@
 //! the typing later.
 
 use crate::agent;
+use crate::voice::Voice;
 use manwise_config::{Config, Provider, Secrets};
 use manwise_llm::{Conversation, LlmClient};
 use manwise_tools::terminal::printable;
 use manwise_tools::{AuditLog, Memory};
-use manwise_tts::Speaker;
 use std::io::{self, BufRead, Write};
 
 /// How the assistant should behave. Answers will be spoken later,
@@ -27,8 +27,8 @@ no Markdown, no lists, no code blocks. If you do not know something, say so.";
 /// Most characters of saved memories put into the instructions every turn.
 const MAX_MEMORY_CHARS: usize = 4000;
 
-const HELP: &str =
-    "Commands: /use <provider> (local, claude, openai, gemini), /mute, /reset, /help, /quit";
+const HELP: &str = "Commands: /use <provider> (local, claude, openai, gemini), /mute, /reset, /help, /quit. \
+     Press Enter on an empty line to talk (if listening is on).";
 
 /// Runs the chat until the user types /quit or closes the input.
 pub fn run(
@@ -36,7 +36,7 @@ pub fn run(
     secrets: &Secrets,
     audit: &AuditLog,
     memory: &Memory,
-    speaker: Option<&Speaker>,
+    voice: &Voice,
 ) -> Result<(), String> {
     // If the default provider cannot be used (e.g. no API key yet), fall back to
     // the local model so the user can still chat and fix it.
@@ -73,14 +73,22 @@ pub fn run(
             return Ok(());
         }
 
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
+        // An empty line means push-to-talk (if listening is on).
+        let typed = line.trim().to_string();
+        let line = if typed.is_empty() {
+            match voice.listen() {
+                Some(text) => text,
+                None => continue,
+            }
+        } else {
+            typed.clone()
+        };
+        let line = line.as_str();
 
-        if let Some(command) = line.strip_prefix('/') {
+        // Commands are only typed; spoken text is never run as a command.
+        if let Some(command) = typed.strip_prefix('/') {
             if command.trim() == "mute" {
-                if speaker.is_none() {
+                if voice.speaker.is_none() {
                     println!("Speech is off in the config ([tts] enabled).");
                     continue;
                 }
@@ -107,21 +115,11 @@ pub fn run(
             Ok(answer) => {
                 println!("{}", printable(&answer));
                 if !muted {
-                    speak(speaker, &answer);
+                    voice.speak(&answer);
                 }
             }
             Err(err) => println!("[error] {}", printable(&err)),
         }
-    }
-}
-
-/// Speaks the answer if speech is set up. Errors are shown, not fatal.
-fn speak(speaker: Option<&Speaker>, answer: &str) {
-    let Some(speaker) = speaker else {
-        return;
-    };
-    if let Err(err) = speaker.speak(answer) {
-        println!("[speech error] {}", printable(&err.to_string()));
     }
 }
 

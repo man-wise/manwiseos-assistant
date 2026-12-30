@@ -30,3 +30,11 @@ enabled = false
 # piper = "piper"   # the Piper program
 # voice = "/usr/share/manwise/voices/en_US-lessac-medium.onnx"
 # player = "aplay"  # plays the WAV stream (called with -q)
+
+[asr]
+# Listen to your voice (push-to-talk: press Enter on an empty line). Off by default.
+enabled = false
+# whisper and recorder: a program name (found in PATH) or a full path.
+# whisper = "whisper-cli"   # from whisper.cpp
+# model = "/usr/share/manwise/models/ggml-base.en.bin"
+# recorder = "arecord"

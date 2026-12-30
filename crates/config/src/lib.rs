@@ -29,7 +29,30 @@ pub struct Config {
     pub memory: MemoryConfig,
     #[serde(default)]
     pub tts: TtsConfig,
+    #[serde(default)]
+    pub asr: AsrConfig,
 }
+
+/// Settings for listening (speech-to-text with whisper.cpp).
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AsrConfig {
+    /// Listen to the user's voice. Off unless the config turns it on.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The whisper.cpp program: a name found in PATH, or a full path.
+    /// Default: "whisper-cli".
+    pub whisper: Option<PathBuf>,
+    /// The Whisper model. A relative path is relative to the config file's
+    /// folder. Default: /usr/share/manwise/models/ggml-base.en.bin
+    pub model: Option<PathBuf>,
+    /// The recording program (arecord options are used): a name found in
+    /// PATH, or a full path. Default: "arecord".
+    pub recorder: Option<PathBuf>,
+}
+
+/// The Whisper model used when the config does not say.
+pub const DEFAULT_WHISPER_MODEL: &str = "/usr/share/manwise/models/ggml-base.en.bin";
 
 /// Settings for speaking the answers (text-to-speech with Piper).
 #[derive(Debug, Default, Deserialize)]
@@ -97,6 +120,27 @@ impl Config {
             .piper
             .clone()
             .unwrap_or_else(|| PathBuf::from("piper"))
+    }
+
+    /// The Whisper model, with a relative path resolved against `config_dir`.
+    pub fn asr_model(&self, config_dir: &Path) -> PathBuf {
+        resolve(&self.asr.model, config_dir, DEFAULT_WHISPER_MODEL)
+    }
+
+    /// The whisper.cpp program (a name found in PATH, or a full path).
+    pub fn asr_whisper(&self) -> PathBuf {
+        self.asr
+            .whisper
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("whisper-cli"))
+    }
+
+    /// The recording program (a name found in PATH, or a full path).
+    pub fn asr_recorder(&self) -> PathBuf {
+        self.asr
+            .recorder
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("arecord"))
     }
 
     /// The audio player program (a name found in PATH, or a full path).
@@ -280,6 +324,19 @@ mod tests {
         assert_eq!(
             config.tts_voice(Path::new("/etc/manwise")),
             PathBuf::from("/etc/manwise/voices/a.onnx")
+        );
+    }
+
+    #[test]
+    fn asr_is_off_by_default_with_sensible_defaults() {
+        let config = parse(VALID).unwrap();
+
+        assert!(!config.asr.enabled);
+        assert_eq!(config.asr_whisper(), PathBuf::from("whisper-cli"));
+        assert_eq!(config.asr_recorder(), PathBuf::from("arecord"));
+        assert_eq!(
+            config.asr_model(Path::new("/etc/manwise")),
+            PathBuf::from(DEFAULT_WHISPER_MODEL)
         );
     }
 

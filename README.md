@@ -27,9 +27,18 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 
 English only for now (ASR and TTS models are English).
 
+## Build and run
+
+```bash
+cargo build
+cargo run -- assistant.example.toml
+```
+
+Without an argument, the config is read from `/etc/manwise/assistant.toml`.
+
 ## Status
 
-Structure only. No code yet.
+Milestone 1: the program starts and loads its config. No voice or LLM yet.
 
 ## Contributing with AI
 

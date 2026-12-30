@@ -3,7 +3,7 @@
 ## Main ideas
 
 - Hybrid AI: a small local LLM (llama.cpp) for simple and private tasks, a cloud LLM for hard tasks.
-- Full OS access through tools. Risky actions (delete, format, reboot, network changes) need a spoken "yes".
+- The assistant owns the machine: it runs as root (a system service) and has full OS access through tools. Risky actions (delete, format, reboot, network changes) need a spoken "yes".
 - The assistant installs what it needs itself. The OS ships almost empty; when a job needs
   a package or tool, the assistant installs it with `apt` (after asking the user).
 - Every tool call is written to an audit log, before the tool runs. If the log cannot be

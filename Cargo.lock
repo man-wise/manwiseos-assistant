@@ -389,6 +389,7 @@ name = "manwise-daemon"
 version = "0.1.0"
 dependencies = [
  "manwise-config",
+ "manwise-llm",
  "rpassword",
 ]
 

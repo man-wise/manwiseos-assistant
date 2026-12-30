@@ -4,7 +4,9 @@
 //!   manwise-assistant [CONFIG_PATH]                    start the assistant
 //!   manwise-assistant set-key <PROVIDER> [CONFIG_PATH] enter an API key
 //!
-//! For now "start" only loads the config. Later it will run the voice loop.
+//! For now "start" runs a text chat. Later it will run the voice loop.
+
+mod chat;
 
 use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
 use std::path::{Path, PathBuf};
@@ -58,7 +60,7 @@ fn secrets_path(config_path: &Path) -> PathBuf {
     }
 }
 
-/// Loads the config and the keys and prints a short summary.
+/// Loads the config and the keys, then starts the chat.
 fn start(args: &[String]) -> Result<(), String> {
     if args.len() > 1 {
         return Err("too many arguments (see --help)".to_string());
@@ -71,16 +73,7 @@ fn start(args: &[String]) -> Result<(), String> {
     println!("Config: {}", config_path.display());
     println!("Default LLM provider: {}", config.llm.default.name());
 
-    for provider in Provider::ALL {
-        if provider.needs_api_key() && secrets.key(provider).is_none() {
-            println!(
-                "No API key for {0}. Enter one with: manwise-assistant set-key {0}",
-                provider.name()
-            );
-        }
-    }
-
-    Ok(())
+    chat::run(&config, &secrets)
 }
 
 /// Asks the user for an API key (hidden while typing) and saves it.

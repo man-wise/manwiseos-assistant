@@ -10,4 +10,5 @@ path = "src/main.rs"
 
 [dependencies]
 manwise-config = { path = "../config" }
+manwise-llm = { path = "../llm" }
 rpassword = "8.0.0"

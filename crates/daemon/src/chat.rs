@@ -7,6 +7,7 @@ use manwise_config::{Config, Provider, Secrets};
 use manwise_llm::{Conversation, LlmClient};
 use manwise_tools::terminal::printable;
 use manwise_tools::{AuditLog, Memory};
+use manwise_tts::Speaker;
 use std::io::{self, BufRead, Write};
 
 /// How the assistant should behave. Answers will be spoken later,
@@ -27,7 +28,7 @@ no Markdown, no lists, no code blocks. If you do not know something, say so.";
 const MAX_MEMORY_CHARS: usize = 4000;
 
 const HELP: &str =
-    "Commands: /use <provider> (local, claude, openai, gemini), /reset, /help, /quit";
+    "Commands: /use <provider> (local, claude, openai, gemini), /mute, /reset, /help, /quit";
 
 /// Runs the chat until the user types /quit or closes the input.
 pub fn run(
@@ -35,6 +36,7 @@ pub fn run(
     secrets: &Secrets,
     audit: &AuditLog,
     memory: &Memory,
+    speaker: Option<&Speaker>,
 ) -> Result<(), String> {
     // If the default provider cannot be used (e.g. no API key yet), fall back to
     // the local model so the user can still chat and fix it.
@@ -47,6 +49,7 @@ pub fn run(
         }
     };
     let mut conversation = Conversation::new(SYSTEM_PROMPT);
+    let mut muted = false;
 
     println!(
         "Chatting with {} ({}). {HELP}",
@@ -76,6 +79,15 @@ pub fn run(
         }
 
         if let Some(command) = line.strip_prefix('/') {
+            if command.trim() == "mute" {
+                if speaker.is_none() {
+                    println!("Speech is off in the config ([tts] enabled).");
+                    continue;
+                }
+                muted = !muted;
+                println!("{}", if muted { "Speech off." } else { "Speech on." });
+                continue;
+            }
             match run_command(command, config, secrets, &mut client, &mut conversation) {
                 CommandResult::Continue => continue,
                 CommandResult::Quit => return Ok(()),
@@ -92,9 +104,24 @@ pub fn run(
             line,
             &mut confirm,
         ) {
-            Ok(answer) => println!("{}", printable(&answer)),
+            Ok(answer) => {
+                println!("{}", printable(&answer));
+                if !muted {
+                    speak(speaker, &answer);
+                }
+            }
             Err(err) => println!("[error] {}", printable(&err)),
         }
+    }
+}
+
+/// Speaks the answer if speech is set up. Errors are shown, not fatal.
+fn speak(speaker: Option<&Speaker>, answer: &str) {
+    let Some(speaker) = speaker else {
+        return;
+    };
+    if let Err(err) = speaker.speak(answer) {
+        println!("[speech error] {}", printable(&err.to_string()));
     }
 }
 

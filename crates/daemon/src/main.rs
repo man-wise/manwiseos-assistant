@@ -11,6 +11,7 @@ mod chat;
 
 use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
 use manwise_tools::{AuditLog, Memory};
+use manwise_tts::Speaker;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -81,7 +82,20 @@ fn start(args: &[String]) -> Result<(), String> {
     let memory = Memory::new(&config.memory_dir(config_dir));
     println!("Memory: {}", memory.dir().display());
 
-    chat::run(&config, &secrets, &audit, &memory)
+    let speaker = if config.tts.enabled {
+        let voice = config.tts_voice(config_dir);
+        println!("Speech: on (voice {})", voice.display());
+        Some(Speaker::new(
+            &config.tts_piper(),
+            &voice,
+            &config.tts_player(),
+        ))
+    } else {
+        println!("Speech: off");
+        None
+    };
+
+    chat::run(&config, &secrets, &audit, &memory, speaker.as_ref())
 }
 
 /// Asks the user for an API key (hidden while typing) and saves it.

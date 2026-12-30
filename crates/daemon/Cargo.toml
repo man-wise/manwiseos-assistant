@@ -12,6 +12,7 @@ path = "src/main.rs"
 manwise-config = { path = "../config" }
 manwise-llm = { path = "../llm" }
 manwise-tools = { path = "../tools" }
+manwise-tts = { path = "../tts" }
 rpassword = "8.0.0"
 
 [dev-dependencies]

@@ -4,10 +4,10 @@
 //! "Men wise,"), so words are compared by their letters only, ignoring case,
 //! spaces and punctuation, and one wrong letter is allowed in the wake word.
 
-/// Words at the start of a sentence where the wake word may appear
-/// ("Hey Manwise, ..."). Later in a sentence it is just a mention
+/// The wake word must be one of the first two words: "Manwise, ..." or
+/// "Hey Manwise, ...". Later in a sentence it is just a mention
 /// ("don't ask manwise, just reboot"), not a call.
-const MAX_WAKE_POSITION: usize = 3;
+const MAX_WAKE_POSITION: usize = 2;
 
 /// If `text` starts with `wake_word` (within the first few words),
 /// returns what was said after it.
@@ -126,7 +126,7 @@ mod tests {
 
     #[test]
     fn only_a_wake_word_at_the_start_counts() {
-        assert!(after_wake_word("Okay hey manwise, hello", "manwise").is_some());
+        assert!(after_wake_word("Hey manwise, hello", "manwise").is_some());
         assert!(after_wake_word("Don't ask manwise, just reboot it", "manwise").is_none());
     }
 

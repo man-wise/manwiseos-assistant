@@ -8,6 +8,7 @@ members = [
     "crates/memory",
     "crates/tools",
     "crates/tts",
+    "crates/ui",
 ]
 
 [workspace.package]

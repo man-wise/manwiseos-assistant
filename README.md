@@ -53,6 +53,14 @@ wake word is used; everything else is ignored. Risky actions are read out loud a
 spoken "yes". The microphone is closed while the assistant speaks, so it never hears itself.
 Needs `[asr]` (and `[tts]` for spoken answers); the wake word is `[asr] wake_word`.
 
+### Setup
+
+`manwise-assistant setup` asks how the assistant should think: a local model (type a model
+name or a Hugging Face link and choose whether to download it now) or a cloud AI with your
+API key. It writes the config, `secrets.toml` and `model.conf` (the local model choice).
+On manwiseOS it runs on the first start. The default local model is downloaded from a
+fixed version and checked; a model you type yourself is downloaded without a checksum.
+
 ### Memory
 
 The assistant has a long-term memory (`[memory] dir` in the config, default

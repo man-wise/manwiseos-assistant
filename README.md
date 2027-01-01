@@ -55,7 +55,8 @@ Needs `[asr]` (and `[tts]` for spoken answers); the wake word is `[asr] wake_wor
 
 ### Setup
 
-`manwise-assistant setup` asks how the assistant should think: a local model (type a model
+`manwise-assistant setup` opens a full-screen setup (arrow keys, Tab, Enter) that asks how the
+assistant should think: a local model (type a model
 name or a Hugging Face link and choose whether to download it now) or a cloud AI with your
 API key. It writes the config, `secrets.toml` and `model.conf` (the local model choice).
 On manwiseOS it runs on the first start. The default local model is downloaded from a

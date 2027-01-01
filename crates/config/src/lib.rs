@@ -9,7 +9,7 @@ mod secrets;
 pub use provider::{ApiKind, Provider};
 pub use secrets::{SECRETS_FILE_NAME, Secrets, SecretsError};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 ///
 /// Unknown keys are rejected, so typos (or an API key pasted by mistake)
 /// are reported instead of silently ignored.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub llm: LlmConfig,
@@ -34,7 +34,7 @@ pub struct Config {
 }
 
 /// Settings for listening (speech-to-text with whisper.cpp).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AsrConfig {
     /// Listen to the user's voice. Off unless the config turns it on.
@@ -57,7 +57,7 @@ pub struct AsrConfig {
 pub const DEFAULT_WHISPER_MODEL: &str = "/usr/share/manwise/models/ggml-base.en.bin";
 
 /// Settings for speaking the answers (text-to-speech with Piper).
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct TtsConfig {
     /// Speak the answers out loud. Off unless the config turns it on.
@@ -77,7 +77,7 @@ pub struct TtsConfig {
 pub const DEFAULT_VOICE: &str = "/usr/share/manwise/voices/en_US-lessac-medium.onnx";
 
 /// Settings for the long-term memory.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryConfig {
     /// Folder holding MEMORY.md and notes. A relative path is relative to the
@@ -89,7 +89,7 @@ pub struct MemoryConfig {
 pub const DEFAULT_MEMORY_DIR: &str = "/var/lib/manwise/memory";
 
 /// Settings for the OS tools.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolsConfig {
     /// Where every tool call is logged. A relative path is relative to the
@@ -172,7 +172,7 @@ fn resolve(path: &Option<PathBuf>, config_dir: &Path, default: &str) -> PathBuf 
 }
 
 /// Language model settings.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LlmConfig {
     /// Provider used when a task does not ask for another one.
@@ -215,6 +215,19 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
     let text = fs::read_to_string(path)
         .map_err(|err| ConfigError::Read(path.display().to_string(), err))?;
     parse(&text)
+}
+
+/// Writes the config to `path`, replacing the old file safely (a temporary
+/// file is written first, then renamed). Comments in the old file are lost.
+pub fn save(config: &Config, path: &Path) -> Result<(), String> {
+    let text = toml::to_string(config).map_err(|err| format!("cannot write the config: {err}"))?;
+    let text = format!(
+        "# manwiseOS assistant settings (written by the setup).\n\
+         # API keys are not stored here.\n\n{text}"
+    );
+    let temp = path.with_extension("toml.tmp");
+    fs::write(&temp, text).map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
+    fs::rename(&temp, path).map_err(|err| format!("cannot replace {}: {err}", path.display()))
 }
 
 /// Parses config text.
@@ -349,6 +362,24 @@ mod tests {
             config.asr_model(Path::new("/etc/manwise")),
             PathBuf::from(DEFAULT_WHISPER_MODEL)
         );
+    }
+
+    #[test]
+    fn save_and_load_keep_the_settings() {
+        let text = format!("{VALID}\n[tts]\nenabled = true\nvoice = \"v.onnx\"");
+        let config = parse(&text).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("manwise-test-save-{}.toml", std::process::id()));
+
+        save(&config, &path).unwrap();
+        let loaded = load(&path).unwrap();
+
+        assert_eq!(loaded.llm.default, config.llm.default);
+        assert_eq!(loaded.llm.model(Provider::Claude), "claude-opus-5-5");
+        assert!(loaded.tts.enabled);
+        assert_eq!(loaded.tts.voice, Some(PathBuf::from("v.onnx")));
+        assert_eq!(loaded.asr.wake_word, None);
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]

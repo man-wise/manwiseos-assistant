@@ -1,16 +1,16 @@
 //! The setup wizard, run once on the first start: the user chooses how the
 //! assistant thinks, a local model or a cloud AI with an API key.
 //!
-//! It asks simple questions on the screen and writes the answers to:
+//! The screen is drawn by the `ui` crate; this file saves the answers to:
 //! - the config file (`[llm] default` and the model),
-//! - `secrets.toml` (the API key, see `main::save_key`),
+//! - `secrets.toml` (the API key),
 //! - `model.conf` next to the config (which local model to download, and
 //!   whether to download it now). The download itself is done by the
 //!   `manwise-get-model` service of manwiseOS.
 
 use manwise_config::{Config, Provider};
+use manwise_ui::SetupChoice;
 use std::fs;
-use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::process::Command;
 
@@ -20,92 +20,60 @@ pub const DEFAULT_MODEL: &str = "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-UD-Q4_K_XL.g
 /// The file with the local model choice, next to the config file.
 pub const MODEL_CONF_NAME: &str = "model.conf";
 
-/// Runs the wizard. `save_key` asks for an API key and stores it.
+/// Shows the wizard and saves what the user chose. `store_key` saves an API key.
 pub fn run(
     config: &mut Config,
     config_path: &Path,
-    save_key: &dyn Fn(Provider) -> Result<(), String>,
+    store_key: &dyn Fn(Provider, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    println!();
-    println!("Welcome to manwiseOS.");
-    println!("First, choose how the assistant thinks.");
-    println!();
-
-    let choice = ask_choice(&[
-        "A local model on this computer (private, works offline, about 3 GB download)",
-        "A cloud AI with your API key (Claude, OpenAI or Gemini)",
-    ])?;
-
-    let config_dir = config_path.parent().unwrap_or(Path::new("."));
-    if choice == 1 {
-        setup_local(config, config_dir)?;
-    } else {
-        setup_cloud(config, save_key)?;
-        // A local model chosen before must not keep downloading.
-        let _ = fs::remove_file(config_dir.join(MODEL_CONF_NAME));
-    }
-
-    manwise_config::save(config, config_path)?;
-    println!();
-    println!("Setup done. To change it later, run: manwise-assistant setup");
-    Ok(())
-}
-
-/// Local model: which model, and whether to download it now.
-fn setup_local(config: &mut Config, config_dir: &Path) -> Result<(), String> {
-    println!();
-    println!("Which model? Type a Hugging Face link, or owner/repository/file.gguf.");
-    // Ask again until the name is usable.
-    let url = loop {
-        let model = ask_text(&format!("Model [{DEFAULT_MODEL}]: "))?;
-        let model = if model.is_empty() {
-            DEFAULT_MODEL.to_string()
-        } else {
-            model
-        };
-        match model_url(&model) {
-            Ok(url) => break url,
-            Err(err) => println!("Sorry, {err}."),
-        }
+    let Some(choice) = manwise_ui::run_setup(DEFAULT_MODEL, &model_url)? else {
+        return Err("setup stopped".to_string());
     };
-
-    let download_now = ask_yes_no("Download it now? [Y/n]: ", true)?;
-    write_model_conf(&config_dir.join(MODEL_CONF_NAME), &url, download_now)?;
-    config.llm.default = Provider::Local;
-
-    if download_now {
-        println!("The download runs in the background; the screen says when it is ready.");
-        // Ignore errors: outside manwiseOS the service does not exist.
-        let _ = Command::new("systemctl")
-            .args(["restart", "--no-block", "manwise-get-model.service"])
-            .status();
-    } else {
-        println!("Not downloading now. To download it later, run: manwise-assistant setup");
-    }
-    Ok(())
+    apply(choice, config, config_path, store_key)
 }
 
-/// Cloud AI: which provider, which model, and the API key.
-fn setup_cloud(
+/// Saves the wizard's answers.
+fn apply(
+    choice: SetupChoice,
     config: &mut Config,
-    save_key: &dyn Fn(Provider) -> Result<(), String>,
+    config_path: &Path,
+    store_key: &dyn Fn(Provider, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    println!();
-    println!("Which provider?");
-    let providers = [Provider::Claude, Provider::OpenAi, Provider::Gemini];
-    let choice = ask_choice(&["Claude (Anthropic)", "OpenAI", "Gemini (Google)"])?;
-    let provider = providers[choice - 1];
+    let model_conf = config_path
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(MODEL_CONF_NAME);
 
-    let default_model = provider.default_model();
-    let model = ask_text(&format!("Model [{default_model}]: "))?;
-    if model.is_empty() {
-        config.llm.models.remove(&provider);
-    } else {
-        config.llm.models.insert(provider, model);
+    match choice {
+        SetupChoice::Local { url, download_now } => {
+            write_model_conf(&model_conf, &url, download_now)?;
+            config.llm.default = Provider::Local;
+            manwise_config::save(config, config_path)?;
+            if download_now {
+                // Ignore errors: outside manwiseOS the service does not exist.
+                let _ = Command::new("systemctl")
+                    .args(["restart", "--no-block", "manwise-get-model.service"])
+                    .status();
+            }
+        }
+        SetupChoice::Cloud {
+            provider,
+            model,
+            key,
+        } => {
+            store_key(provider, &key)?;
+            if model.is_empty() {
+                config.llm.models.remove(&provider);
+            } else {
+                config.llm.models.insert(provider, model);
+            }
+            config.llm.default = provider;
+            manwise_config::save(config, config_path)?;
+            // A local model chosen before must not keep downloading.
+            let _ = fs::remove_file(&model_conf);
+        }
     }
-
-    save_key(provider)?;
-    config.llm.default = provider;
+    println!("Setup saved. To change it later, run: manwise-assistant setup");
     Ok(())
 }
 
@@ -150,48 +118,6 @@ fn write_model_conf(path: &Path, url: &str, download_now: bool) -> Result<(), St
     fs::write(path, text).map_err(|err| format!("cannot write {}: {err}", path.display()))
 }
 
-/// Shows numbered options and returns the chosen number (starting at 1).
-fn ask_choice(options: &[&str]) -> Result<usize, String> {
-    for (number, option) in options.iter().enumerate() {
-        println!("  {}) {option}", number + 1);
-    }
-    loop {
-        let answer = ask_text("Your choice: ")?;
-        match answer.parse::<usize>() {
-            Ok(number) if number >= 1 && number <= options.len() => return Ok(number),
-            _ => println!("Please type a number from 1 to {}.", options.len()),
-        }
-    }
-}
-
-/// Asks a yes/no question; an empty answer gives `default`.
-fn ask_yes_no(question: &str, default: bool) -> Result<bool, String> {
-    loop {
-        let answer = ask_text(question)?.to_lowercase();
-        match answer.as_str() {
-            "" => return Ok(default),
-            "y" | "yes" => return Ok(true),
-            "n" | "no" => return Ok(false),
-            _ => println!("Please answer y or n."),
-        }
-    }
-}
-
-/// Asks a question and returns the trimmed answer. Fails if input ends.
-fn ask_text(question: &str) -> Result<String, String> {
-    print!("{question}");
-    io::stdout().flush().map_err(|err| err.to_string())?;
-    let mut answer = String::new();
-    let read = io::stdin()
-        .lock()
-        .read_line(&mut answer)
-        .map_err(|err| err.to_string())?;
-    if read == 0 {
-        return Err("setup stopped (no input)".to_string());
-    }
-    Ok(answer.trim().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,6 +144,75 @@ mod tests {
         assert!(model_url("a/b/c.gguf; rm -rf /").is_err());
         assert!(model_url("a/b/$(reboot).gguf").is_err());
         assert!(model_url("").is_err());
+    }
+
+    /// A config file in a fresh temp folder.
+    fn temp_config(name: &str) -> (std::path::PathBuf, Config) {
+        let dir =
+            std::env::temp_dir().join(format!("manwise-test-apply-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let config = manwise_config::parse("[llm]\ndefault = \"local\"").unwrap();
+        (dir, config)
+    }
+
+    #[test]
+    fn local_choice_writes_model_conf() {
+        let (dir, mut config) = temp_config("local");
+        let choice = SetupChoice::Local {
+            url: "https://x/y.gguf".to_string(),
+            download_now: false,
+        };
+
+        apply(choice, &mut config, &dir.join("assistant.toml"), &|_, _| {
+            panic!("no key for a local model")
+        })
+        .unwrap();
+
+        let conf = fs::read_to_string(dir.join(MODEL_CONF_NAME)).unwrap();
+        assert!(conf.contains("url=https://x/y.gguf"));
+        assert_eq!(
+            manwise_config::load(&dir.join("assistant.toml"))
+                .unwrap()
+                .llm
+                .default,
+            Provider::Local
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn cloud_choice_saves_key_and_removes_model_conf() {
+        let (dir, mut config) = temp_config("cloud");
+        fs::write(
+            dir.join(MODEL_CONF_NAME),
+            "url=https://x/y.gguf\ndownload=now\n",
+        )
+        .unwrap();
+        let saved = std::cell::RefCell::new(String::new());
+        let choice = SetupChoice::Cloud {
+            provider: Provider::Claude,
+            model: "claude-opus-5-5".to_string(),
+            key: "sk-1".to_string(),
+        };
+
+        apply(
+            choice,
+            &mut config,
+            &dir.join("assistant.toml"),
+            &|provider, key| {
+                *saved.borrow_mut() = format!("{}:{key}", provider.name());
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(saved.borrow().as_str(), "claude:sk-1");
+        assert!(!dir.join(MODEL_CONF_NAME).exists());
+        let loaded = manwise_config::load(&dir.join("assistant.toml")).unwrap();
+        assert_eq!(loaded.llm.default, Provider::Claude);
+        assert_eq!(loaded.llm.model(Provider::Claude), "claude-opus-5-5");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

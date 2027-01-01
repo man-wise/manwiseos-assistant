@@ -139,8 +139,8 @@ fn run_setup(args: &[String]) -> Result<(), String> {
     let config_path = config_path(args.first());
     let mut config = manwise_config::load(&config_path).map_err(|err| err.to_string())?;
     let secrets = secrets_path(&config_path);
-    setup::run(&mut config, &config_path, &|provider| {
-        save_key(provider, &secrets)
+    setup::run(&mut config, &config_path, &|provider, key| {
+        store_key(provider, key, &secrets)
     })
 }
 
@@ -164,7 +164,6 @@ fn set_key(args: &[String]) -> Result<(), String> {
 /// Asks for the API key of `provider` (hidden while typing) and saves it.
 fn save_key(provider: Provider, path: &Path) -> Result<(), String> {
     let name = provider.name();
-    let mut secrets = Secrets::load(path).map_err(|err| err.to_string())?;
 
     // Ask again until a key is typed (pressing Enter alone is easy by mistake).
     let key = loop {
@@ -176,9 +175,14 @@ fn save_key(provider: Provider, path: &Path) -> Result<(), String> {
         println!("The key is empty. Please paste or type it.");
     };
 
-    secrets.set_key(provider, &key);
-    secrets.save(path).map_err(|err| err.to_string())?;
-
+    store_key(provider, &key, path)?;
     println!("Saved API key for {name} in {}", path.display());
     Ok(())
+}
+
+/// Saves the API key of `provider` in the secrets file.
+fn store_key(provider: Provider, key: &str, path: &Path) -> Result<(), String> {
+    let mut secrets = Secrets::load(path).map_err(|err| err.to_string())?;
+    secrets.set_key(provider, key);
+    secrets.save(path).map_err(|err| err.to_string())
 }

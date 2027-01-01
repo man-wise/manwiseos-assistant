@@ -4,10 +4,12 @@
 //!   manwise-assistant [CONFIG_PATH]                    chat (typing or push-to-talk)
 //!   manwise-assistant listen [CONFIG_PATH]             hands-free (wake word)
 //!   manwise-assistant set-key <PROVIDER> [CONFIG_PATH] enter an API key
+//!   manwise-assistant setup [CONFIG_PATH]              first-start setup wizard
 
 mod agent;
 mod chat;
 mod handsfree;
+mod setup;
 mod voice;
 
 use manwise_asr::{Recorder, Transcriber};
@@ -27,6 +29,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(|arg| arg.as_str()) {
         Some("set-key") => set_key(&args[1..]),
         Some("listen") => start(&args[1..], Mode::HandsFree),
+        Some("setup") => run_setup(&args[1..]),
         Some("--help") | Some("-h") => {
             print_usage();
             Ok(())
@@ -48,6 +51,7 @@ fn print_usage() {
     println!("  manwise-assistant [CONFIG_PATH]           chat (typing or push-to-talk)");
     println!("  manwise-assistant listen [CONFIG_PATH]    hands-free (wake word)");
     println!("  manwise-assistant set-key <PROVIDER> [CONFIG_PATH]");
+    println!("  manwise-assistant setup [CONFIG_PATH]     first-start setup wizard");
     println!();
     println!("Default CONFIG_PATH: {DEFAULT_CONFIG_PATH}");
 }
@@ -127,7 +131,20 @@ fn start(args: &[String], mode: Mode) -> Result<(), String> {
     }
 }
 
-/// Asks the user for an API key (hidden while typing) and saves it.
+/// Runs the setup wizard and saves the choices.
+fn run_setup(args: &[String]) -> Result<(), String> {
+    if args.len() > 1 {
+        return Err("too many arguments (see --help)".to_string());
+    }
+    let config_path = config_path(args.first());
+    let mut config = manwise_config::load(&config_path).map_err(|err| err.to_string())?;
+    let secrets = secrets_path(&config_path);
+    setup::run(&mut config, &config_path, &|provider| {
+        save_key(provider, &secrets)
+    })
+}
+
+/// `set-key`: asks the user for an API key and saves it.
 fn set_key(args: &[String]) -> Result<(), String> {
     let Some(name) = args.first() else {
         return Err("set-key needs a provider: claude, openai or gemini".to_string());
@@ -141,18 +158,26 @@ fn set_key(args: &[String]) -> Result<(), String> {
     if !provider.needs_api_key() {
         return Err(format!("{name} does not need an API key"));
     }
+    save_key(provider, &secrets_path(&config_path(args.get(1))))
+}
 
-    let path = secrets_path(&config_path(args.get(1)));
-    let mut secrets = Secrets::load(&path).map_err(|err| err.to_string())?;
+/// Asks for the API key of `provider` (hidden while typing) and saves it.
+fn save_key(provider: Provider, path: &Path) -> Result<(), String> {
+    let name = provider.name();
+    let mut secrets = Secrets::load(path).map_err(|err| err.to_string())?;
 
-    let key = rpassword::prompt_password(format!("API key for {name}: "))
-        .map_err(|err| format!("cannot read the key: {err}"))?;
-    if key.trim().is_empty() {
-        return Err("empty key, nothing saved".to_string());
-    }
+    // Ask again until a key is typed (pressing Enter alone is easy by mistake).
+    let key = loop {
+        let key = rpassword::prompt_password(format!("API key for {name}: "))
+            .map_err(|err| format!("cannot read the key: {err}"))?;
+        if !key.trim().is_empty() {
+            break key;
+        }
+        println!("The key is empty. Please paste or type it.");
+    };
 
     secrets.set_key(provider, &key);
-    secrets.save(&path).map_err(|err| err.to_string())?;
+    secrets.save(path).map_err(|err| err.to_string())?;
 
     println!("Saved API key for {name} in {}", path.display());
     Ok(())

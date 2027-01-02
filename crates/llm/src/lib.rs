@@ -78,7 +78,7 @@ impl LlmClient {
                 if let Some(key) = &self.api_key {
                     request = request.header("Authorization", format!("Bearer {key}"));
                 }
-                let reply = send(request, &body)?;
+                let reply = send(request, &body).map_err(|err| self.hide_key(err))?;
                 openai::parse_reply(&reply)
             }
             ApiKind::Anthropic => {
@@ -91,11 +91,97 @@ impl LlmClient {
                 if let Some(key) = &self.api_key {
                     request = request.header("x-api-key", key);
                 }
-                let reply = send(request, &body)?;
+                let reply = send(request, &body).map_err(|err| self.hide_key(err))?;
                 anthropic::parse_reply(&reply)
             }
         }
     }
+}
+
+/// Most model names returned by `list_models`.
+const MAX_MODELS: usize = 500;
+
+impl LlmClient {
+    /// The models the provider offers (`GET /models`), sorted by name.
+    /// Both the OpenAI-compatible and the Anthropic API answer
+    /// `{"data": [{"id": "..."}, ...]}`.
+    pub fn list_models(&self) -> Result<Vec<String>, LlmError> {
+        let mut request = match self.provider.api_kind() {
+            ApiKind::OpenAi => self.http.get(format!("{}/models", self.base_url)),
+            ApiKind::Anthropic => self
+                .http
+                .get(format!("{}/v1/models?limit=1000", self.base_url))
+                .header("anthropic-version", anthropic::API_VERSION),
+        };
+        if let Some(key) = &self.api_key {
+            request = match self.provider.api_kind() {
+                ApiKind::OpenAi => request.header("Authorization", format!("Bearer {key}")),
+                ApiKind::Anthropic => request.header("x-api-key", key),
+            };
+        }
+
+        let mut response = request
+            .call()
+            .map_err(|err| LlmError::Connection(err.to_string()))?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|err| LlmError::Connection(err.to_string()))?;
+        if !(200..300).contains(&status) {
+            return Err(self.hide_key(LlmError::Api {
+                status,
+                message: error_message(&text),
+            }));
+        }
+        model_ids(&text)
+    }
+}
+
+impl LlmClient {
+    /// Replaces the API key in an error message with "[your key]". Some
+    /// providers repeat a wrong key in full ("Incorrect API key provided:
+    /// sk-..."), and error messages are shown on screen and in logs.
+    fn hide_key(&self, err: LlmError) -> LlmError {
+        let Some(key) = self.api_key.as_deref().filter(|key| !key.is_empty()) else {
+            return err;
+        };
+        match err {
+            LlmError::Api { status, message } => LlmError::Api {
+                status,
+                message: message.replace(key, "[your key]"),
+            },
+            LlmError::Connection(message) => {
+                LlmError::Connection(message.replace(key, "[your key]"))
+            }
+            LlmError::BadReply(message) => LlmError::BadReply(message.replace(key, "[your key]")),
+            other => other,
+        }
+    }
+}
+
+/// The model names in a `/models` reply.
+fn model_ids(text: &str) -> Result<Vec<String>, LlmError> {
+    let reply: Value = serde_json::from_str(text)
+        .map_err(|_| LlmError::BadReply("model list is not JSON".to_string()))?;
+    let Some(entries) = reply["data"].as_array() else {
+        return Err(LlmError::BadReply("no model list in the reply".to_string()));
+    };
+
+    // Names are printed one per line, so a name with a control character
+    // (e.g. a new line) could add fake lines: skip those. Gemini writes
+    // "models/gemini-2.5-flash"; chat wants "gemini-2.5-flash".
+    let mut ids: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| entry["id"].as_str())
+        .map(|id| id.strip_prefix("models/").unwrap_or(id))
+        .filter(|id| !id.is_empty() && !id.chars().any(char::is_control))
+        .map(|id| id.to_string())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids.truncate(MAX_MODELS);
+    Ok(ids)
 }
 
 /// Sends a JSON body and returns the JSON reply.
@@ -199,6 +285,56 @@ mod tests {
         let text = r#"[{"error": {"code": 400, "message": "API key not valid"}}]"#;
 
         assert_eq!(error_message(text), "API key not valid");
+    }
+
+    #[test]
+    fn errors_never_show_the_key() {
+        let client =
+            LlmClient::new(Provider::OpenAi, "https://x/v1", "m", Some("sk-wrong-123")).unwrap();
+        let err = LlmError::Api {
+            status: 401,
+            message: "Incorrect API key provided: sk-wrong-123.".to_string(),
+        };
+
+        let text = client.hide_key(err).to_string();
+
+        assert!(!text.contains("sk-wrong-123"));
+        assert!(text.contains("[your key]"));
+    }
+
+    #[test]
+    fn reads_model_ids_sorted() {
+        let text =
+            r#"{"object":"list","data":[{"id":"gpt-5"},{"id":"gpt-4o"},{"id":"gpt-5"},{"x":1}]}"#;
+
+        assert_eq!(model_ids(text).unwrap(), vec!["gpt-4o", "gpt-5"]);
+    }
+
+    #[test]
+    fn model_names_are_cleaned() {
+        // "fake\nline" is a JSON escape: the name holds a real new line.
+        let text = r#"{"data":[{"id":"models/gemini-2.5-flash"},{"id":"fake\nline"},{"id":""}]}"#;
+
+        assert_eq!(model_ids(text).unwrap(), vec!["gemini-2.5-flash"]);
+    }
+
+    #[test]
+    fn bad_model_list_is_an_error() {
+        assert!(matches!(model_ids("oops"), Err(LlmError::BadReply(_))));
+        assert!(matches!(model_ids("{}"), Err(LlmError::BadReply(_))));
+    }
+
+    /// Needs a llama.cpp server on 127.0.0.1:8080.
+    #[test]
+    #[ignore]
+    fn live_local_list_models() {
+        let client =
+            LlmClient::new(Provider::Local, "http://127.0.0.1:8080/v1", "x", None).unwrap();
+
+        let models = client.list_models().unwrap();
+
+        println!("models: {models:?}");
+        assert!(!models.is_empty());
     }
 
     #[test]

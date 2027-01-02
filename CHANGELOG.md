@@ -23,6 +23,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - 15 providers: Claude, OpenAI, Gemini, OpenRouter, xAI, DeepSeek, Mistral, Groq, Together,
   Fireworks, Moonshot, the built-in llama.cpp, Ollama, LM Studio, and a custom
   OpenAI-compatible endpoint (`[llm] custom_url`).
+- `manwise-assistant list-models <provider>`: the models a provider offers, for the model picker.
+- API keys are hidden in provider error messages (some providers repeat a wrong key in full).
 - `manwise-assistant setup-apply`: saves the setup answers (local model and download choice,
   or a cloud AI with an API key) sent as JSON on stdin by the setup screen (manwiseos-ui).
 - Push-to-talk listening with arecord and whisper.cpp (`asr` crate, `[asr]` config).

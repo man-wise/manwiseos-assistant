@@ -68,6 +68,10 @@ JSON object on stdin (the key never appears on a command line):
 To enter a key by hand, use `manwise-assistant set-key <provider>` (it hides the key), so the
 key never ends up in your shell history.
 
+To fill its model list, the setup screen runs `manwise-assistant list-models <provider>`, which
+asks the provider which models it offers (`GET /models`) and prints one per line. A key that is
+not saved yet can be piped in on stdin. Keys are hidden in any error message.
+
 `setup-apply` checks the answers and writes the config, `secrets.toml` and `model.conf`
 (the local model choice). On a problem it prints a message and exits with an error. The default local model is downloaded from a
 fixed version and checked; a model you type yourself is downloaded without a checksum.

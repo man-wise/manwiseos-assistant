@@ -13,7 +13,7 @@ mod setup;
 mod voice;
 
 use manwise_asr::{Recorder, Transcriber};
-use manwise_config::{Provider, SECRETS_FILE_NAME, Secrets};
+use manwise_config::{Place, Provider, SECRETS_FILE_NAME, Secrets};
 use manwise_tools::{AuditLog, Memory};
 use manwise_tts::Speaker;
 use std::path::{Path, PathBuf};
@@ -53,6 +53,7 @@ fn print_usage() {
     println!("  manwise-assistant set-key <PROVIDER> [CONFIG_PATH]");
     println!("  manwise-assistant setup-apply [CONFIG_PATH]  save setup answers (JSON on stdin)");
     println!();
+    println!("Providers: {}", provider_names());
     println!("Default CONFIG_PATH: {DEFAULT_CONFIG_PATH}");
 }
 
@@ -147,7 +148,7 @@ fn run_setup_apply(args: &[String]) -> Result<(), String> {
 /// `set-key`: asks the user for an API key and saves it.
 fn set_key(args: &[String]) -> Result<(), String> {
     let Some(name) = args.first() else {
-        return Err("set-key needs a provider: claude, openai or gemini".to_string());
+        return Err(format!("set-key needs a provider: {}", provider_names()));
     };
     if args.len() > 2 {
         return Err("too many arguments (see --help)".to_string());
@@ -155,10 +156,17 @@ fn set_key(args: &[String]) -> Result<(), String> {
     let Some(provider) = Provider::from_name(name) else {
         return Err(format!("unknown provider '{name}'"));
     };
-    if !provider.needs_api_key() {
+    // Local servers need no key; cloud providers and custom endpoints may.
+    if provider.place() == Place::Local {
         return Err(format!("{name} does not need an API key"));
     }
     save_key(provider, &secrets_path(&config_path(args.get(1))))
+}
+
+/// The names of all providers, for messages: "claude, openai, ...".
+fn provider_names() -> String {
+    let names: Vec<&str> = Provider::ALL.iter().map(|p| p.name()).collect();
+    names.join(", ")
 }
 
 /// Asks for the API key of `provider` (hidden while typing) and saves it.

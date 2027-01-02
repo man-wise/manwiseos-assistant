@@ -24,7 +24,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct LlmClient {
     http: ureq::Agent,
     provider: Provider,
-    /// Always the provider's built-in address, except in tests.
+    /// The provider's built-in address, or the custom endpoint's address.
     base_url: String,
     model: String,
     api_key: Option<String>,
@@ -32,8 +32,10 @@ pub struct LlmClient {
 
 impl LlmClient {
     /// Creates a client. Cloud providers need an API key.
+    /// `base_url` is the provider's API address (see `LlmConfig::base_url`).
     pub fn new(
         provider: Provider,
+        base_url: &str,
         model: &str,
         api_key: Option<&str>,
     ) -> Result<LlmClient, LlmError> {
@@ -51,17 +53,10 @@ impl LlmClient {
         Ok(LlmClient {
             http,
             provider,
-            base_url: provider.base_url().to_string(),
+            base_url: base_url.to_string(),
             model: model.to_string(),
             api_key: api_key.map(|key| key.to_string()),
         })
-    }
-
-    /// Points the client at another address. Only for tests.
-    #[cfg(test)]
-    pub(crate) fn with_base_url(mut self, base_url: &str) -> LlmClient {
-        self.base_url = base_url.to_string();
-        self
     }
 
     pub fn provider(&self) -> Provider {
@@ -179,7 +174,7 @@ mod tests {
 
     #[test]
     fn cloud_provider_needs_key() {
-        let result = LlmClient::new(Provider::Claude, "model", None);
+        let result = LlmClient::new(Provider::Claude, "https://api.anthropic.com", "model", None);
 
         assert!(matches!(
             result,
@@ -189,7 +184,7 @@ mod tests {
 
     #[test]
     fn local_provider_works_without_key() {
-        assert!(LlmClient::new(Provider::Local, "local", None).is_ok());
+        assert!(LlmClient::new(Provider::Local, "http://127.0.0.1:8080/v1", "local", None).is_ok());
     }
 
     #[test]
@@ -215,7 +210,8 @@ mod tests {
     #[test]
     #[ignore]
     fn live_local_chat() {
-        let client = LlmClient::new(Provider::Local, "local", None).unwrap();
+        let client =
+            LlmClient::new(Provider::Local, "http://127.0.0.1:8080/v1", "local", None).unwrap();
         let messages = [
             Message::system("Answer with one word."),
             Message::user("What color is the sky on a clear day?"),
@@ -231,7 +227,8 @@ mod tests {
     #[test]
     #[ignore]
     fn live_local_tool_call() {
-        let client = LlmClient::new(Provider::Local, "local", None).unwrap();
+        let client =
+            LlmClient::new(Provider::Local, "http://127.0.0.1:8080/v1", "local", None).unwrap();
         let tools = [ToolSpec {
             name: "system_info".to_string(),
             description: "Get facts about this computer, like memory and uptime.".to_string(),

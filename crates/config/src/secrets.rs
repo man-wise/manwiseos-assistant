@@ -70,8 +70,14 @@ impl Secrets {
     }
 
     /// Stores or replaces the key for `provider`.
+    /// An empty key removes the stored one.
     pub fn set_key(&mut self, provider: Provider, key: &str) {
-        self.keys.insert(provider, key.trim().to_string());
+        let key = key.trim();
+        if key.is_empty() {
+            self.keys.remove(&provider);
+        } else {
+            self.keys.insert(provider, key.to_string());
+        }
     }
 }
 
@@ -163,6 +169,16 @@ mod tests {
         let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn empty_key_removes_the_stored_key() {
+        let mut secrets = Secrets::default();
+        secrets.set_key(Provider::Custom, "k1");
+
+        secrets.set_key(Provider::Custom, "  ");
+
+        assert_eq!(secrets.key(Provider::Custom), None);
     }
 
     #[test]

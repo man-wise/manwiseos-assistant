@@ -6,7 +6,7 @@
 mod provider;
 mod secrets;
 
-pub use provider::{ApiKind, Provider};
+pub use provider::{ApiKind, Place, Provider};
 pub use secrets::{SECRETS_FILE_NAME, Secrets, SecretsError};
 
 use serde::{Deserialize, Serialize};
@@ -180,15 +180,46 @@ pub struct LlmConfig {
     /// Optional model choice per provider. Built-in defaults are used otherwise.
     #[serde(default)]
     pub models: HashMap<Provider, String>,
+    /// Address of the `custom` provider, e.g. "http://192.168.1.5:8000/v1".
+    pub custom_url: Option<String>,
 }
 
 impl LlmConfig {
+    /// The API address for `provider`: built in, or `custom_url` for `custom`.
+    pub fn base_url(&self, provider: Provider) -> Result<String, String> {
+        if let Some(url) = provider.base_url() {
+            return Ok(url.to_string());
+        }
+        let url = self.custom_url.as_deref().unwrap_or("").trim();
+        check_custom_url(url)?;
+        Ok(url.trim_end_matches('/').to_string())
+    }
+
     /// The model to use for `provider`.
     pub fn model(&self, provider: Provider) -> &str {
         match self.models.get(&provider) {
             Some(model) => model,
             None => provider.default_model(),
         }
+    }
+}
+
+/// Checks the address of a custom endpoint: http or https, with a host.
+pub fn check_custom_url(url: &str) -> Result<(), String> {
+    if url.is_empty() {
+        return Err("the custom endpoint has no address ([llm] custom_url)".to_string());
+    }
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"));
+    // Only plain address characters: no spaces, and no "?" or "#", which
+    // would break the paths added after it (e.g. "/chat/completions").
+    let plain = url
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-._~/:[]%".contains(c));
+    match rest {
+        Some(rest) if plain && !rest.is_empty() && !rest.starts_with('/') => Ok(()),
+        _ => Err("the custom endpoint must be an http:// or https:// address".to_string()),
     }
 }
 
@@ -380,6 +411,42 @@ mod tests {
         assert_eq!(loaded.tts.voice, Some(PathBuf::from("v.onnx")));
         assert_eq!(loaded.asr.wake_word, None);
         fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn config_names_match_for_every_provider() {
+        for provider in Provider::ALL {
+            let text = format!("[llm]\ndefault = \"{}\"", provider.name());
+
+            assert_eq!(parse(&text).unwrap().llm.default, provider);
+        }
+    }
+
+    #[test]
+    fn custom_provider_uses_custom_url() {
+        let text = "[llm]\ndefault = \"custom\"\ncustom_url = \"http://10.0.0.5:8000/v1/\"";
+        let config = parse(text).unwrap();
+
+        assert_eq!(
+            config.llm.base_url(Provider::Custom).unwrap(),
+            "http://10.0.0.5:8000/v1"
+        );
+        assert_eq!(
+            config.llm.base_url(Provider::Groq).unwrap(),
+            "https://api.groq.com/openai/v1"
+        );
+    }
+
+    #[test]
+    fn custom_url_must_be_http_with_a_host() {
+        assert!(check_custom_url("https://gw.example.com/v1").is_ok());
+        assert!(check_custom_url("").is_err());
+        assert!(check_custom_url("ftp://x").is_err());
+        assert!(check_custom_url("http://").is_err());
+        assert!(check_custom_url("http://a b").is_err());
+        assert!(check_custom_url("http://h/v1#x").is_err());
+        assert!(check_custom_url("http://h/v1?x=1").is_err());
+        assert!(check_custom_url("http://[::1]:8000/v1").is_ok());
     }
 
     #[test]

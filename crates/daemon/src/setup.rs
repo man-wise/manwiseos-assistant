@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! {"kind": "local", "model": "owner/repo/file.gguf", "download_now": true}
-//! {"kind": "cloud", "provider": "claude", "model": "", "key": "sk-..."}
+//! {"kind": "provider", "provider": "claude", "model": "", "key": "sk-...", "url": ""}
 //! ```
 //!
 //! This file saves them to:
@@ -33,11 +33,18 @@ const MAX_INPUT_BYTES: u64 = 64 * 1024;
 pub enum SetupChoice {
     /// A local model (a Hugging Face link or owner/repo/file.gguf).
     Local { model: String, download_now: bool },
-    /// A cloud AI: provider, model (empty = built-in default) and API key.
-    Cloud {
+    /// Any other provider: cloud (with an API key), a local server (Ollama,
+    /// LM Studio) or a custom endpoint (with `url`). The model may be empty
+    /// (built-in default); `key` and `url` may be empty when not needed.
+    /// "cloud" is still accepted as the old name of this kind.
+    #[serde(alias = "cloud")]
+    Provider {
         provider: Provider,
         model: String,
+        #[serde(default)]
         key: String,
+        #[serde(default)]
+        url: String,
     },
 }
 
@@ -93,18 +100,28 @@ fn apply(
                     .status();
             }
         }
-        SetupChoice::Cloud {
+        SetupChoice::Provider {
             provider,
             model,
             key,
+            url,
         } => {
             if provider == Provider::Local {
-                return Err("choose claude, openai or gemini for a cloud AI".to_string());
+                return Err("the built-in local model is set up with its own page".to_string());
             }
-            if key.trim().is_empty() {
+            if provider.needs_api_key() && key.trim().is_empty() {
                 return Err("please enter your API key".to_string());
             }
-            store_key(provider, key.trim())?;
+            if provider == Provider::Custom {
+                manwise_config::check_custom_url(url.trim())?;
+                config.llm.custom_url = Some(url.trim().to_string());
+            }
+            // A custom endpoint's key belongs to its address: always replace
+            // it (an empty key removes the old one), so an old key is never
+            // sent to a new address.
+            if provider == Provider::Custom || !key.trim().is_empty() {
+                store_key(provider, key.trim())?;
+            }
             if model.is_empty() {
                 config.llm.models.remove(&provider);
             } else {
@@ -233,10 +250,11 @@ mod tests {
         )
         .unwrap();
         let saved = std::cell::RefCell::new(String::new());
-        let choice = SetupChoice::Cloud {
+        let choice = SetupChoice::Provider {
             provider: Provider::Claude,
             model: "claude-opus-5-5".to_string(),
             key: "sk-1".to_string(),
+            url: String::new(),
         };
 
         apply(
@@ -272,11 +290,67 @@ mod tests {
         );
         assert!(matches!(
             cloud.unwrap(),
-            SetupChoice::Cloud {
+            SetupChoice::Provider {
                 provider: Provider::OpenAi,
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn old_cloud_kind_and_missing_url_still_parse() {
+        let choice = parse_choice(r#"{"kind":"cloud","provider":"claude","model":"","key":"k"}"#);
+
+        assert!(matches!(
+            choice.unwrap(),
+            SetupChoice::Provider {
+                provider: Provider::Claude,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn local_server_needs_no_key_and_custom_saves_its_url() {
+        let (dir, mut config) = temp_config("custom");
+        let path = dir.join("assistant.toml");
+        let ollama = SetupChoice::Provider {
+            provider: Provider::Ollama,
+            model: "llama3.2".to_string(),
+            key: String::new(),
+            url: String::new(),
+        };
+        let custom = SetupChoice::Provider {
+            provider: Provider::Custom,
+            model: String::new(),
+            key: String::new(),
+            url: "http://10.0.0.5:8000/v1".to_string(),
+        };
+        let bad_url = SetupChoice::Provider {
+            provider: Provider::Custom,
+            model: String::new(),
+            key: String::new(),
+            url: "10.0.0.5".to_string(),
+        };
+
+        apply(ollama, &mut config, &path, &|_, _| panic!("no key needed")).unwrap();
+        assert!(apply(bad_url, &mut config, &path, &|_, _| Ok(())).is_err());
+        let stored = std::cell::RefCell::new(None);
+        apply(custom, &mut config, &path, &|provider, key| {
+            *stored.borrow_mut() = Some(format!("{}={key}", provider.name()));
+            Ok(())
+        })
+        .unwrap();
+        // The custom key is replaced with "nothing", removing any old key.
+        assert_eq!(stored.borrow().as_deref(), Some("custom="));
+
+        let loaded = manwise_config::load(&path).unwrap();
+        assert_eq!(loaded.llm.default, Provider::Custom);
+        assert_eq!(
+            loaded.llm.base_url(Provider::Custom).unwrap(),
+            "http://10.0.0.5:8000/v1"
+        );
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -292,10 +366,11 @@ mod tests {
     fn empty_key_and_bad_model_are_refused() {
         let (dir, mut config) = temp_config("refuse");
         let path = dir.join("assistant.toml");
-        let no_key = SetupChoice::Cloud {
+        let no_key = SetupChoice::Provider {
             provider: Provider::Claude,
             model: String::new(),
             key: " ".to_string(),
+            url: String::new(),
         };
         let bad_model = SetupChoice::Local {
             model: "a/b/c.bin".to_string(),

@@ -27,7 +27,7 @@ no Markdown, no lists, no code blocks. If you do not know something, say so.";
 /// Most characters of saved memories put into the instructions every turn.
 const MAX_MEMORY_CHARS: usize = 4000;
 
-const HELP: &str = "Commands: /use <provider> (local, claude, openai, gemini), /mute, /reset, /help, /quit. \
+const HELP: &str = "Commands: /use <provider> (e.g. claude, openai, openrouter, ollama, local; see --help), /mute, /reset, /help, /quit. \
      Press Enter on an empty line to talk (if listening is on).";
 
 /// Runs the chat until the user types /quit or closes the input.
@@ -217,8 +217,14 @@ fn make_client(
     secrets: &Secrets,
     provider: Provider,
 ) -> Result<LlmClient, String> {
-    LlmClient::new(provider, config.llm.model(provider), secrets.key(provider))
-        .map_err(|err| err.to_string())
+    let base_url = config.llm.base_url(provider)?;
+    LlmClient::new(
+        provider,
+        &base_url,
+        config.llm.model(provider),
+        secrets.key(provider),
+    )
+    .map_err(|err| err.to_string())
 }
 
 #[cfg(test)]

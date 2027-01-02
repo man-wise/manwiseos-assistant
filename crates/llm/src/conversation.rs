@@ -130,9 +130,13 @@ mod tests {
     #[test]
     fn failed_send_keeps_messages_until_cancelled() {
         // Nothing listens on this port, so the request fails.
-        let client = LlmClient::new(manwise_config::Provider::Local, "local", None)
-            .unwrap()
-            .with_base_url("http://127.0.0.1:9");
+        let client = LlmClient::new(
+            manwise_config::Provider::Local,
+            "http://127.0.0.1:9",
+            "local",
+            None,
+        )
+        .unwrap();
         let mut conversation = Conversation::new("Be brief.");
         conversation.add_user("Hi");
 

@@ -4,7 +4,7 @@
 //!   manwise-assistant [CONFIG_PATH]                    chat (typing or push-to-talk)
 //!   manwise-assistant listen [CONFIG_PATH]             hands-free (wake word)
 //!   manwise-assistant set-key <PROVIDER> [CONFIG_PATH] enter an API key
-//!   manwise-assistant setup [CONFIG_PATH]              first-start setup wizard
+//!   manwise-assistant setup-apply [CONFIG_PATH]        save the setup screen's answers (JSON on stdin)
 
 mod agent;
 mod chat;
@@ -29,7 +29,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(|arg| arg.as_str()) {
         Some("set-key") => set_key(&args[1..]),
         Some("listen") => start(&args[1..], Mode::HandsFree),
-        Some("setup") => run_setup(&args[1..]),
+        Some("setup-apply") => run_setup_apply(&args[1..]),
         Some("--help") | Some("-h") => {
             print_usage();
             Ok(())
@@ -51,7 +51,7 @@ fn print_usage() {
     println!("  manwise-assistant [CONFIG_PATH]           chat (typing or push-to-talk)");
     println!("  manwise-assistant listen [CONFIG_PATH]    hands-free (wake word)");
     println!("  manwise-assistant set-key <PROVIDER> [CONFIG_PATH]");
-    println!("  manwise-assistant setup [CONFIG_PATH]     first-start setup wizard");
+    println!("  manwise-assistant setup-apply [CONFIG_PATH]  save setup answers (JSON on stdin)");
     println!();
     println!("Default CONFIG_PATH: {DEFAULT_CONFIG_PATH}");
 }
@@ -131,15 +131,15 @@ fn start(args: &[String], mode: Mode) -> Result<(), String> {
     }
 }
 
-/// Runs the setup wizard and saves the choices.
-fn run_setup(args: &[String]) -> Result<(), String> {
+/// Saves the answers of the setup screen (read as JSON from stdin).
+fn run_setup_apply(args: &[String]) -> Result<(), String> {
     if args.len() > 1 {
         return Err("too many arguments (see --help)".to_string());
     }
     let config_path = config_path(args.first());
     let mut config = manwise_config::load(&config_path).map_err(|err| err.to_string())?;
     let secrets = secrets_path(&config_path);
-    setup::run(&mut config, &config_path, &|provider, key| {
+    setup::apply_from_stdin(&mut config, &config_path, &|provider, key| {
         store_key(provider, key, &secrets)
     })
 }

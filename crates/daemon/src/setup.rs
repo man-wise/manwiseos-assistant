@@ -1,7 +1,16 @@
-//! The setup wizard, run once on the first start: the user chooses how the
-//! assistant thinks, a local model or a cloud AI with an API key.
+//! Saves the answers of the setup screen: how the assistant thinks, a local
+//! model or a cloud AI with an API key.
 //!
-//! The screen is drawn by the `ui` crate; this file saves the answers to:
+//! The screen itself is a separate program (the manwiseos-ui repository).
+//! It runs `manwise-assistant setup-apply` and writes the answers as one JSON
+//! object to its stdin (so the API key never appears on a command line):
+//!
+//! ```text
+//! {"kind": "local", "model": "owner/repo/file.gguf", "download_now": true}
+//! {"kind": "cloud", "provider": "claude", "model": "", "key": "sk-..."}
+//! ```
+//!
+//! This file saves them to:
 //! - the config file (`[llm] default` and the model),
 //! - `secrets.toml` (the API key),
 //! - `model.conf` next to the config (which local model to download, and
@@ -9,27 +18,51 @@
 //!   `manwise-get-model` service of manwiseOS.
 
 use manwise_config::{Config, Provider};
-use manwise_ui::SetupChoice;
+use serde::Deserialize;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::process::Command;
 
-/// The local model offered by default: small enough for most PCs.
-pub const DEFAULT_MODEL: &str = "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-UD-Q4_K_XL.gguf";
+/// Largest answer read from stdin; a setup answer is always small.
+const MAX_INPUT_BYTES: u64 = 64 * 1024;
+
+/// What the user chose on the setup screen.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum SetupChoice {
+    /// A local model (a Hugging Face link or owner/repo/file.gguf).
+    Local { model: String, download_now: bool },
+    /// A cloud AI: provider, model (empty = built-in default) and API key.
+    Cloud {
+        provider: Provider,
+        model: String,
+        key: String,
+    },
+}
 
 /// The file with the local model choice, next to the config file.
 pub const MODEL_CONF_NAME: &str = "model.conf";
 
-/// Shows the wizard and saves what the user chose. `store_key` saves an API key.
-pub fn run(
+/// Reads the answers from stdin and saves them. `store_key` saves an API key.
+/// On a problem (e.g. a bad model name) it returns a message for the screen.
+pub fn apply_from_stdin(
     config: &mut Config,
     config_path: &Path,
     store_key: &dyn Fn(Provider, &str) -> Result<(), String>,
 ) -> Result<(), String> {
-    let Some(choice) = manwise_ui::run_setup(DEFAULT_MODEL, &model_url)? else {
-        return Err("setup stopped".to_string());
-    };
+    let mut input = String::new();
+    std::io::stdin()
+        .take(MAX_INPUT_BYTES)
+        .read_to_string(&mut input)
+        .map_err(|err| format!("cannot read the answers: {err}"))?;
+    let choice = parse_choice(&input)?;
     apply(choice, config, config_path, store_key)
+}
+
+/// Reads the JSON answer. The error never repeats the input (it may hold a key).
+fn parse_choice(input: &str) -> Result<SetupChoice, String> {
+    serde_json::from_str(input).map_err(|_| "the setup answers are not valid".to_string())
 }
 
 /// Saves the wizard's answers.
@@ -45,7 +78,11 @@ fn apply(
         .join(MODEL_CONF_NAME);
 
     match choice {
-        SetupChoice::Local { url, download_now } => {
+        SetupChoice::Local {
+            model,
+            download_now,
+        } => {
+            let url = model_url(&model)?;
             write_model_conf(&model_conf, &url, download_now)?;
             config.llm.default = Provider::Local;
             manwise_config::save(config, config_path)?;
@@ -61,7 +98,13 @@ fn apply(
             model,
             key,
         } => {
-            store_key(provider, &key)?;
+            if provider == Provider::Local {
+                return Err("choose claude, openai or gemini for a cloud AI".to_string());
+            }
+            if key.trim().is_empty() {
+                return Err("please enter your API key".to_string());
+            }
+            store_key(provider, key.trim())?;
             if model.is_empty() {
                 config.llm.models.remove(&provider);
             } else {
@@ -73,7 +116,7 @@ fn apply(
             let _ = fs::remove_file(&model_conf);
         }
     }
-    println!("Setup saved. To change it later, run: manwise-assistant setup");
+    println!("Setup saved.");
     Ok(())
 }
 
@@ -125,7 +168,7 @@ mod tests {
     #[test]
     fn short_model_names_become_hugging_face_links() {
         assert_eq!(
-            model_url(DEFAULT_MODEL).unwrap(),
+            model_url("unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-UD-Q4_K_XL.gguf").unwrap(),
             "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-UD-Q4_K_XL.gguf"
         );
     }
@@ -160,7 +203,7 @@ mod tests {
     fn local_choice_writes_model_conf() {
         let (dir, mut config) = temp_config("local");
         let choice = SetupChoice::Local {
-            url: "https://x/y.gguf".to_string(),
+            model: "https://x/y.gguf".to_string(),
             download_now: false,
         };
 
@@ -212,6 +255,56 @@ mod tests {
         let loaded = manwise_config::load(&dir.join("assistant.toml")).unwrap();
         assert_eq!(loaded.llm.default, Provider::Claude);
         assert_eq!(loaded.llm.model(Provider::Claude), "claude-opus-5-5");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parses_both_kinds_of_answers() {
+        let local = parse_choice(r#"{"kind":"local","model":"a/b/c.gguf","download_now":true}"#);
+        let cloud = parse_choice(r#"{"kind":"cloud","provider":"openai","model":"","key":"sk-1"}"#);
+
+        assert_eq!(
+            local.unwrap(),
+            SetupChoice::Local {
+                model: "a/b/c.gguf".to_string(),
+                download_now: true
+            }
+        );
+        assert!(matches!(
+            cloud.unwrap(),
+            SetupChoice::Cloud {
+                provider: Provider::OpenAi,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn bad_answers_never_repeat_the_key() {
+        let err =
+            parse_choice(r#"{"kind":"cloud","provider":"nope","model":"","key":"sk-secret"}"#)
+                .unwrap_err();
+
+        assert!(!err.contains("sk-secret"));
+    }
+
+    #[test]
+    fn empty_key_and_bad_model_are_refused() {
+        let (dir, mut config) = temp_config("refuse");
+        let path = dir.join("assistant.toml");
+        let no_key = SetupChoice::Cloud {
+            provider: Provider::Claude,
+            model: String::new(),
+            key: " ".to_string(),
+        };
+        let bad_model = SetupChoice::Local {
+            model: "a/b/c.bin".to_string(),
+            download_now: true,
+        };
+
+        assert!(apply(no_key, &mut config, &path, &|_, _| Ok(())).is_err());
+        assert!(apply(bad_model, &mut config, &path, &|_, _| Ok(())).is_err());
+        assert!(!dir.join(MODEL_CONF_NAME).exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 

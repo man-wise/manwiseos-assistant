@@ -5,8 +5,13 @@
 # API keys are never written here; the user enters them (see docs/architecture.md).
 
 [llm]
-# Provider used by default: local, claude, openai or gemini.
+# Provider used by default. Cloud (need an API key): claude, openai, gemini,
+# openrouter, xai, deepseek, mistral, groq, together, fireworks, moonshot.
+# On this computer: local (built-in llama.cpp), ollama, lmstudio.
+# custom: any OpenAI-compatible server; set its address in custom_url.
 default = "local"
+# custom_url = "http://192.168.1.5:8000/v1"
+# (Changing custom_url by hand keeps the stored custom key: run "set-key custom" again.)
 
 # Optional: choose a model per provider. Built-in defaults are used otherwise.
 # [llm.models]

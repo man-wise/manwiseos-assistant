@@ -26,16 +26,18 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 
 ## LLM providers
 
-These providers are built in. Their API addresses are part of the code, so users never type a URL:
+These providers are built in. Their API addresses are part of the code, so users only enter a key:
 
-| Provider | API kind |
-|----------|----------|
-| `local`  | OpenAI-compatible (llama.cpp server on this machine) |
-| `claude` | Anthropic |
-| `openai` | OpenAI |
-| `gemini` | OpenAI-compatible endpoint |
+| Where | Providers | API kind |
+|-------|-----------|----------|
+| Cloud (API key) | `claude` | Anthropic |
+| Cloud (API key) | `openai`, `gemini`, `openrouter`, `xai`, `deepseek`, `mistral`, `groq`, `together`, `fireworks`, `moonshot` | OpenAI-compatible |
+| This computer | `local` (built-in llama.cpp), `ollama`, `lmstudio` | OpenAI-compatible |
 
-The config file only chooses the default provider and, optionally, a model per provider.
+`custom` is for any other OpenAI-compatible server (vLLM, LiteLLM, a company gateway): the user
+types its address once (`[llm] custom_url`), and an API key only if the server needs one.
+
+The config file chooses the default provider and, optionally, a model per provider.
 
 ## API keys
 

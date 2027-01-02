@@ -20,6 +20,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Long-term memory (`memory` crate, `[memory] dir`): `memory_save`, `memory_search` and
   `memory_forget` tools; saved memories are given to the model every turn.
 - Spoken answers with Piper (`tts` crate, `[tts]` config) and a `/mute` command.
+- 15 providers: Claude, OpenAI, Gemini, OpenRouter, xAI, DeepSeek, Mistral, Groq, Together,
+  Fireworks, Moonshot, the built-in llama.cpp, Ollama, LM Studio, and a custom
+  OpenAI-compatible endpoint (`[llm] custom_url`).
 - `manwise-assistant setup-apply`: saves the setup answers (local model and download choice,
   or a cloud AI with an API key) sent as JSON on stdin by the setup screen (manwiseos-ui).
 - Push-to-talk listening with arecord and whisper.cpp (`asr` crate, `[asr]` config).

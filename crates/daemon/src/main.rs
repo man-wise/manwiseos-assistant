@@ -4,6 +4,7 @@
 //!   manwise-assistant [CONFIG_PATH]                    chat (typing or push-to-talk)
 //!   manwise-assistant listen [CONFIG_PATH]             hands-free (wake word)
 //!   manwise-assistant set-key <PROVIDER> [CONFIG_PATH] enter an API key
+//!   manwise-assistant list-models <PROVIDER> [CONFIG_PATH] models the provider offers
 //!   manwise-assistant setup-apply [CONFIG_PATH]        save the setup screen's answers (JSON on stdin)
 
 mod agent;
@@ -30,6 +31,7 @@ fn main() -> ExitCode {
         Some("set-key") => set_key(&args[1..]),
         Some("listen") => start(&args[1..], Mode::HandsFree),
         Some("setup-apply") => run_setup_apply(&args[1..]),
+        Some("list-models") => list_models(&args[1..]),
         Some("--help") | Some("-h") => {
             print_usage();
             Ok(())
@@ -51,6 +53,7 @@ fn print_usage() {
     println!("  manwise-assistant [CONFIG_PATH]           chat (typing or push-to-talk)");
     println!("  manwise-assistant listen [CONFIG_PATH]    hands-free (wake word)");
     println!("  manwise-assistant set-key <PROVIDER> [CONFIG_PATH]");
+    println!("  manwise-assistant list-models <PROVIDER> [CONFIG_PATH]");
     println!("  manwise-assistant setup-apply [CONFIG_PATH]  save setup answers (JSON on stdin)");
     println!();
     println!("Providers: {}", provider_names());
@@ -143,6 +146,65 @@ fn run_setup_apply(args: &[String]) -> Result<(), String> {
     setup::apply_from_stdin(&mut config, &config_path, &|provider, key| {
         store_key(provider, key, &secrets)
     })
+}
+
+/// `list-models`: prints the models a provider offers, one per line.
+/// The key comes from stdin if one is piped in (the setup screen does this
+/// before the key is saved), otherwise from the saved keys.
+fn list_models(args: &[String]) -> Result<(), String> {
+    let Some(name) = args.first() else {
+        return Err(format!(
+            "list-models needs a provider: {}",
+            provider_names()
+        ));
+    };
+    if args.len() > 2 {
+        return Err("too many arguments (see --help)".to_string());
+    }
+    let Some(provider) = Provider::from_name(name) else {
+        return Err(format!("unknown provider '{name}'"));
+    };
+    let config_path = config_path(args.get(1));
+    let config = manwise_config::load(&config_path).map_err(|err| err.to_string())?;
+
+    // A piped key is used as it is; the saved keys are read only without one.
+    let key = match read_piped_key()? {
+        Some(key) => Some(key),
+        None => {
+            let saved =
+                Secrets::load(&secrets_path(&config_path)).map_err(|err| err.to_string())?;
+            saved.key(provider).map(|key| key.to_string())
+        }
+    };
+
+    let base_url = config.llm.base_url(provider)?;
+    let client = manwise_llm::LlmClient::new(provider, &base_url, "", key.as_deref())
+        .map_err(|err| err.to_string())?;
+    for model in client.list_models().map_err(|err| err.to_string())? {
+        println!("{model}");
+    }
+    Ok(())
+}
+
+/// A key piped into stdin (e.g. `... | manwise-assistant list-models x`),
+/// or `None` when stdin is a terminal or empty.
+fn read_piped_key() -> Result<Option<String>, String> {
+    use std::io::{IsTerminal, Read};
+    let stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return Ok(None);
+    }
+    let mut text = String::new();
+    stdin
+        .take(16 * 1024)
+        .read_to_string(&mut text)
+        .map_err(|err| format!("cannot read the key: {err}"))?;
+    let key = text.trim();
+    if key.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(key.to_string()))
+    }
 }
 
 /// `set-key`: asks the user for an API key and saves it.

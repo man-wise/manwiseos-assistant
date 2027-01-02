@@ -22,7 +22,6 @@ Mic -> Wake word -> VAD -> ASR -> LLM (local or cloud) + tools -> TTS -> Speaker
 | `tools`   | OS actions the AI can call: shell, files, services, network, power |
 | `memory`  | Long-term memory: facts and preferences kept between conversations |
 | `config`  | Settings file loading |
-| `ui`      | Small text UI so a person can take control of the machine |
 
 ### Speech
 
@@ -55,11 +54,22 @@ Needs `[asr]` (and `[tts]` for spoken answers); the wake word is `[asr] wake_wor
 
 ### Setup
 
-`manwise-assistant setup` opens a full-screen setup (arrow keys, Tab, Enter) that asks how the
-assistant should think: a local model (type a model
-name or a Hugging Face link and choose whether to download it now) or a cloud AI with your
-API key. It writes the config, `secrets.toml` and `model.conf` (the local model choice).
-On manwiseOS it runs on the first start. The default local model is downloaded from a
+The setup screen is a separate program, in the
+[manwiseos-ui](https://github.com/man-wise/manwiseos-ui) repository. It asks how the assistant
+should think: a local model (a model name or Hugging Face link, and whether to download it now)
+or a cloud AI with your API key. It passes the answers to `manwise-assistant setup-apply`, as one
+JSON object on stdin (the key never appears on a command line):
+
+```json
+{"kind": "cloud", "provider": "claude", "model": "", "key": "<your key>"}
+{"kind": "local", "model": "owner/repo/file.gguf", "download_now": true}
+```
+
+To enter a key by hand, use `manwise-assistant set-key <provider>` (it hides the key), so the
+key never ends up in your shell history.
+
+`setup-apply` checks the answers and writes the config, `secrets.toml` and `model.conf`
+(the local model choice). On a problem it prints a message and exits with an error. The default local model is downloaded from a
 fixed version and checked; a model you type yourself is downloaded without a checksum.
 
 ### Memory
